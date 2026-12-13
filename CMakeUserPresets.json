@@ -1,0 +1,9 @@
+{
+    "version": 4,
+    "vendor": {
+        "conan": {}
+    },
+    "include": [
+        "../conan/CppUtils26/build/Debug/generators/CMakePresets.json"
+    ]
+}

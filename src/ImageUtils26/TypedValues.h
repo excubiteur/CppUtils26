@@ -1,0 +1,289 @@
+/*
+ * Copyright © 2026 Frederick Koh
+ *
+ * This software is released into the public domain under The Unlicense.
+ * You are free to use, modify, distribute, sublicense, and sell this software
+ * for any purpose, commercial or non-commercial, without restriction.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+ *
+ * See https://unlicense.org/ for the full license text.
+ */
+
+
+#pragma once
+
+#include <MetaUtils26/TemplateTraits.h>
+
+#include <compare>
+#include <cstdint>
+#include <utility>
+
+namespace ImageUtils26 {
+
+// Strongly Typed Values - always clear what a number or value is
+// Parameters channels, width and height can be either compile time or runtime
+
+template <typename T>
+struct DataElementSize {  // For 2 dimensional data that are not pixels
+  static constexpr auto value = sizeof(T);
+};
+
+template <typename T>
+struct PixelChannelSize {
+  static constexpr auto value = sizeof(T);
+};
+
+template <typename T>
+static constexpr auto SizeOfDataElement = DataElementSize<T>{};
+
+template <typename T>
+static constexpr auto SizeOfPixelChannel = PixelChannelSize<T>{};
+
+struct Width {
+  std::uint16_t value;
+  auto operator<=>(const Width&) const = default;
+};
+
+struct Height {
+  std::uint16_t value;
+  auto operator<=>(const Height&) const = default;
+};
+
+struct Size {
+  Width width;
+  Height height;
+};
+
+enum class Channels { C1, C2, C3, C4 };
+
+struct PixelSizeInBytes {
+  std::uint16_t value;
+
+  constexpr auto operator<=>(const PixelSizeInBytes&) const = default;
+};
+
+struct StrideInBytes {
+  std::uint16_t value;
+
+  constexpr auto operator<=>(const StrideInBytes&) const = default;
+};
+
+struct BufferSizeInBytes {
+  std::size_t value;
+
+  constexpr auto operator<=>(const BufferSizeInBytes&) const = default;
+};
+
+////////////////////////////////////////////////////
+// For template parameters when parameter is runtime
+struct RuntimeChannels {};
+struct RuntimeWidth {};
+struct RuntimeHeight {};
+struct RuntimeStrideInBytes {};
+struct RuntimeBufferSizeInBytes {};
+
+/////////////////////////////////////////////////////////////////
+// Strongly Typed Values - compile time only versions 
+// To pass as arguments to template functions
+
+template <std::uint16_t Value>
+struct ConstExprWidth {
+  static constexpr auto value = Value;
+  auto operator<=>(const ConstExprWidth&) const = default;
+};
+
+template <std::uint16_t Value>
+struct ConstExprHeight {
+  static constexpr auto value = Value;
+  auto operator<=>(const ConstExprHeight&) const = default;
+};
+
+template <std::size_t Value>
+struct ConstExprStrideInBytes {
+  static constexpr auto value = Value;
+  auto operator<=>(const ConstExprStrideInBytes&) const = default;
+};
+
+template <Channels Value>
+struct ConstExprChannels {
+  static constexpr auto value = Value;
+};
+
+template <typename T>
+struct ConstExprDataType {
+  using type = T;
+};
+
+template <typename T>
+struct ConstExprPixelChannelType {
+  using type = T;
+};
+
+/////////////////////////////////////////////////////////////////
+// Strongly Typed Values - concepts
+
+template <typename T>
+concept IsFixedWidth =
+    MetaUtils26::InstancesOfSameTemplate<ConstExprWidth<0>, T>;
+
+template <typename T>
+concept IsWidth = IsFixedWidth<T> || std::same_as<Width, T>;
+
+template <typename T>
+concept IsFixedHeight =
+    MetaUtils26::InstancesOfSameTemplate<ConstExprHeight<0>, T>;
+
+template <typename T>
+concept IsHeight = IsFixedHeight<T> || std::same_as<Height, T>;
+
+template <typename T>
+concept IsFixedStrideInBytes =
+    MetaUtils26::InstancesOfSameTemplate<ConstExprStrideInBytes<0>, T>;
+
+template <typename T>
+concept IsStrideInBytes =
+    IsFixedStrideInBytes<T> || std::same_as<StrideInBytes, T>;
+
+template <typename T>
+concept IsFixedChannels =
+    MetaUtils26::InstancesOfSameTemplate<ConstExprChannels<Channels::C1>, T>;
+
+template <typename T>
+concept IsChannels = IsFixedChannels<T> || std::same_as<Channels, T>;
+
+/////////////////////////////////////////////////////////////////
+// Strongly Typed Values - for convenience in client code
+
+template <auto V>
+  requires(std::convertible_to<decltype(V), std::uint16_t> ||
+           IsWidth<decltype(V)>)
+static constexpr auto FixedWidth =
+    ConstExprWidth<IsFixedWidth<decltype(V)> ? decltype(V)::value
+                   : IsWidth<decltype(V)>    ? V.value
+                                             : V>{};
+
+template <auto V>
+  requires(std::convertible_to<decltype(V), std::uint16_t> ||
+           IsHeight<decltype(V)>)
+static constexpr auto FixedHeight =
+    ConstExprWidth<IsFixedHeight<decltype(V)> ? decltype(V)::value
+                   : IsHeight<decltype(V)>    ? V.value
+                                              : V>{};
+
+template <auto V>
+  requires(std::convertible_to<decltype(V), std::size_t> ||
+           IsStrideInBytes<decltype(V)>)
+static constexpr auto FixedStrideInBytes =
+    ConstExprWidth<IsFixedStrideInBytes<decltype(V)> ? V.value
+                   : IsStrideInBytes<decltype(V)>    ? V.value
+                                                     : V>{};
+
+template <Channels V>
+static constexpr auto FixedChannels = ConstExprChannels<V>{};
+
+template <typename T>
+static constexpr auto FixedDataType = ConstExprDataType<T>{};
+
+template <typename T>
+static constexpr auto FixedPixelChannelType = ConstExprPixelChannelType<T>{};
+
+// Concepts
+
+template <typename T>
+concept IsGeneralWidth = IsWidth<T> || std::same_as<T, RuntimeWidth>;
+
+template <typename T>
+concept IsGeneralHeight = IsHeight<T> || std::same_as<T, RuntimeHeight>;
+
+template <typename T>
+concept IsGeneralChannels = IsChannels<T> || std::same_as<T, RuntimeChannels>;
+
+template <typename T>
+concept IsGeneralStrideInBytes =
+    IsStrideInBytes<T> || std::same_as<T, RuntimeStrideInBytes>;
+
+template <auto W1, auto W2>
+concept SameWidth = std::same_as<decltype(W1), RuntimeWidth> ||
+                    std::same_as<decltype(W2), RuntimeWidth> ||
+                    W1.value == W2.value;
+
+////////////////////////////////////////////////////
+// Type checked arithmetic
+
+template<IsGeneralWidth W>
+constexpr auto operator*(const W& width, const PixelSizeInBytes& pixel) {
+  if constexpr (IsWidth<W>)
+    return StrideInBytes{static_cast<uint16_t>(width.value * pixel.value)};
+  else
+    return RuntimeStrideInBytes{};
+}
+
+template<IsGeneralWidth W>
+constexpr auto operator*(const PixelSizeInBytes& pixel,
+                                  const W& width) {
+  return width * pixel;
+}
+
+template<IsGeneralWidth W, typename T>
+constexpr auto operator*(const W& width, const DataElementSize<T>&) {
+  if constexpr (IsWidth<W>)
+    return StrideInBytes{static_cast<uint16_t>(width.value * sizeof(T))};
+  else
+    return RuntimeStrideInBytes{};
+}
+
+template<IsGeneralWidth W, typename T>
+constexpr auto operator*(const DataElementSize<T>& data,
+                                  const W& width) {
+  return width * data;
+}
+
+template<IsGeneralStrideInBytes S>
+constexpr auto operator*(const S& stride, std::integral auto n) {
+  if constexpr (IsStrideInBytes<S>)
+    return StrideInBytes{static_cast<uint16_t>(stride.value * n)};
+  else
+    return RuntimeStrideInBytes{};
+}
+
+template<IsGeneralStrideInBytes S>
+constexpr auto operator*(std::integral auto n, const S& stride) {
+  return stride * n;
+}
+
+
+template <typename T>
+constexpr PixelSizeInBytes operator*(const PixelChannelSize<T>&,
+                                     Channels channels) {
+  switch (channels) {
+    case Channels::C1:
+      return PixelSizeInBytes{sizeof(T)};
+    case Channels::C2:
+      return PixelSizeInBytes{static_cast<uint16_t>(sizeof(T) * 2)};
+    case Channels::C3:
+      return PixelSizeInBytes{static_cast<uint16_t>(sizeof(T) * 3)};
+    case Channels::C4:
+      return PixelSizeInBytes{static_cast<uint16_t>(sizeof(T) * 4)};
+  };
+  std::unreachable();
+}
+
+template <typename T>
+constexpr PixelSizeInBytes operator*(
+    Channels channels, const PixelChannelSize<T>& pixelChannelSize) {
+  return pixelChannelSize * channels;
+}
+
+constexpr BufferSizeInBytes operator*(const StrideInBytes& stride,
+                                      const Height& height) {
+  return BufferSizeInBytes{
+      static_cast<std::size_t>(stride.value * height.value)};
+}
+
+constexpr BufferSizeInBytes operator*(const Height& height,
+                                      const StrideInBytes& stride) {
+  return stride * height;
+}
+
+}  // namespace ImageUtils26

@@ -1,0 +1,14 @@
+from conan import ConanFile
+from conan.tools.cmake import cmake_layout
+
+class MyProjectConan(ConanFile):
+    settings = "os", "compiler", "build_type", "arch"
+    generators = "CMakeToolchain", "CMakeDeps"
+
+    def requirements(self):
+        self.requires("boost/1.91.0")  
+        self.requires("magic_enum/0.9.8")
+        self.requires("abseil/20260817.0")
+                                    
+    def layout(self):
+        cmake_layout(self)

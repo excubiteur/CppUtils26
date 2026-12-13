@@ -1,0 +1,72 @@
+cmake_minimum_required(VERSION 4.2)
+
+if(NOT DEFINED CACHE{CONAN_INSTALLED})
+    find_program(CONAN_CMD conan REQUIRED)
+    execute_process(
+        COMMAND ${CONAN_CMD} install ${CMAKE_SOURCE_DIR}
+                --output-folder=${CMAKE_SOURCE_DIR}/../conan/CppUtils26
+                --build=missing
+                -s build_type=${CMAKE_BUILD_TYPE}
+        RESULT_VARIABLE CONAN_RESULT
+    )
+    if(NOT CONAN_RESULT EQUAL 0)
+        message(FATAL_ERROR "conan install failed")
+    endif()
+    set(CONAN_INSTALLED TRUE CACHE INTERNAL "")
+endif()
+
+set(CMAKE_TOOLCHAIN_FILE ${CMAKE_SOURCE_DIR}/../conan/CppUtils26/build/debug/generators/conan_toolchain.cmake)
+
+project(CppUtils26 LANGUAGES CXX)
+
+set(CMAKE_BUILD_RPATH "/opt/gcc-16.2.0/lib64")
+set(CMAKE_INSTALL_RPATH "/opt/gcc-16.2.0/lib64")
+set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
+
+set(CMAKE_CXX_STANDARD 26)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+add_compile_options(-freflection)
+
+find_package(Boost CONFIG REQUIRED COMPONENTS conan system)
+
+find_package(magic_enum REQUIRED)
+
+find_package(CUDAToolkit REQUIRED)
+
+add_executable(NPPDistanceTransform src/NPPDistanceTransform.cpp)
+
+target_link_libraries(NPPDistanceTransform PRIVATE 
+    boost::boost  
+    CUDA::cuda_driver 
+    CUDA::cudart 
+    CUDA::nppc
+    CUDA::nppial
+    CUDA::nppicc
+    CUDA::nppidei	
+    CUDA::nppif
+    CUDA::nppig
+    CUDA::nppim	
+    CUDA::nppist	
+    CUDA::nppisu	
+    CUDA::nppitc	
+    CUDA::npps	
+    magic_enum::magic_enum)
+
+target_include_directories(NPPDistanceTransform PRIVATE
+    src    
+)
+
+add_executable(ExpectedTuple src/ExpectedTuple.cpp)
+
+target_include_directories(ExpectedTuple PRIVATE
+    src    
+)
+
+add_executable(OptionalTuple src/OptionalTuple.cpp)
+
+target_include_directories(OptionalTuple PRIVATE
+    src    
+)

@@ -1,0 +1,55 @@
+#pragma once
+/*
+ * Copyright © 2026 Frederick Koh
+ *
+ * This software is released into the public domain under The Unlicense.
+ * You are free to use, modify, distribute, sublicense, and sell this software
+ * for any purpose, commercial or non-commercial, without restriction.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+ *
+ * See https://unlicense.org/ for the full license text.
+ */
+
+#include <ImageUtils26/BufferBase.h>
+
+#include <span>
+
+namespace ImageUtils26 {
+
+template <typename DataTypeT, auto ChannelsT = ImageUtils26::RuntimeChannels{},
+          auto WidthT = ImageUtils26::RuntimeWidth{},
+          auto HeightT = ImageUtils26::RuntimeHeight{}>
+class ImageBufferAdaptor
+    : public ImageUtils26::ImageBufferBase<DataTypeT, ChannelsT, WidthT,
+                                           HeightT> {
+ public:
+  ImageBufferAdaptor(std::span<DataTypeT> memory, auto, auto, auto)
+      : m_memory(memory) {}
+  ImageBufferAdaptor(std::span<DataTypeT> memory, Channels, auto)
+      : m_memory(memory) {}
+  ImageBufferAdaptor(std::span<DataTypeT> memory) : m_memory(memory) {}
+
+ protected:
+  std::span<DataTypeT> m_memory;
+};
+
+template <typename DataTypeT,
+          IsGeneralStrideInBytes auto StrideInBytesT = RuntimeStrideInBytes{},
+          IsGeneralHeight auto HeightT = RuntimeHeight{}>
+class StridedDataBufferBufferAdaptor
+    : public ImageUtils26::StridedImageInfoBufferBase<DataTypeT, StrideInBytesT,
+                                                      HeightT> {
+ public:
+  StridedDataBufferBufferAdaptor(std::span<DataTypeT> memory, auto, auto, auto)
+      : m_memory(memory) {}
+  StridedDataBufferBufferAdaptor(std::span<DataTypeT> memory, Channels, auto)
+      : m_memory(memory) {}
+  StridedDataBufferBufferAdaptor(std::span<DataTypeT> memory)
+      : m_memory(memory) {}
+
+ protected:
+  std::span<DataTypeT> m_memory;
+};
+
+}  // namespace ImageUtils26

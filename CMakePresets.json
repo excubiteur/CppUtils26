@@ -1,0 +1,8 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 24, "patch": 0 },
+  "include": [
+    "../builds/CppUtils26/build/Debug/generators/CMakePresets.json",
+    "../builds/CppUtils26/build/Release/generators/CMakePresets.json"
+  ]
+}
