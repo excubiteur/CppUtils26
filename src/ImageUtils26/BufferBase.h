@@ -1,3 +1,4 @@
+#pragma once
 /*
  * Copyright © 2026 Frederick Koh
  *
@@ -9,8 +10,6 @@
  *
  * See https://unlicense.org/ for the full license text.
  */
-
-#pragma once
 
 #include <ImageUtils26/TypedValues.h>
 
@@ -63,8 +62,10 @@ class ImageBufferBase : public PixelSpec<DataTypeT, ChannelsT, HeightT> {
     return WidthT;
   }
 
-  static constexpr auto bufferSizeInBytes = (ImageUtils26::SizeOfPixelChannel<DataTypeT> * ChannelsT * WidthT * HeightT).value;
-
+  static constexpr auto bufferSizeInBytes =
+      (ImageUtils26::SizeOfPixelChannel<DataTypeT> * ChannelsT * WidthT *
+       HeightT)
+          .value;
 };
 
 template <typename DataTypeT,
@@ -72,10 +73,10 @@ template <typename DataTypeT,
           IsGeneralHeight auto HeightT = RuntimeHeight{}>
 class StridedImageInfoBufferBase : public MultiRowBase<DataTypeT, HeightT> {
  public:
-  constexpr StrideInBytes strideInBytes() const
+  constexpr auto strideInBytes() const
     requires IsStrideInBytes<decltype(StrideInBytesT)>
   {
-    return GetStrideInBytes(StrideInBytesT);
+    return StrideInBytesT;
   }
 };
 

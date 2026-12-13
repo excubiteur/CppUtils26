@@ -41,8 +41,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <string>
 #include <span>
+#include <string>
 #
 
 const auto path = std::filesystem::path("../images/");
@@ -153,9 +153,12 @@ std::expected<void, std::string> processImages() {
   boost::array<Npp16u, ImageBuffer1_16u::bufferSize>
       outputTruncatedImage1_16u_Host;
 
-  // This is a way to get compile time quatities without angle brackets. Uses deduction guides.
-  NvUtils26::DeviceImageBuffer buffer(Fixed::D<Npp16s>, Fixed::S<D<Npp16s> * W{nImage0Width}>, Fixed::H{nImage0Height}>);
-  
+  // This is a way to get compile time quatities without angle brackets. Uses
+  // deduction guides.
+  NvUtils26::DeviceStridedDataBuffer buffer(Fixed::D<Npp16s>,
+                                      Fixed::S<D<Npp16s> * W{nImage0Width}>,
+                                      Fixed::H<nImage0Height>);
+
   // constexpr auto image0voronoiSize =
   //     Image0::Width * SizeOf<Npp16s> * C2 * Image0::Height;
 

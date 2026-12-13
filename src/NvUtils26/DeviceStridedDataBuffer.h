@@ -1,3 +1,4 @@
+#pragma once
 /*
  * Copyright © 2026 Frederick Koh
  *
@@ -9,7 +10,6 @@
  *
  * See https://unlicense.org/ for the full license text.
  */
-
 
 #include <ImageUtils26/BufferBase.h>
 #include <NvUtils26/Allocator.h>
@@ -35,6 +35,26 @@ class DeviceStridedDataBuffer
     init(allocationStream);
   }
 
+  DeviceStridedDataBuffer(
+      auto, auto, auto,
+      std::optional<cudaStream_t> allocationStream = std::nullopt,
+      std::optional<cudaStream_t> deallocationStream = std::nullopt)
+      : DeviceBuffer<Allocator>(deallocationStream),
+        ImageUtils26::StridedImageInfoBufferBase<DataTypeT, StrideInBytesT,
+                                                 HeightT>() {
+    init(allocationStream);
+  }
+
+  DeviceStridedDataBuffer(
+      auto, auto, auto, auto,
+      std::optional<cudaStream_t> allocationStream = std::nullopt,
+      std::optional<cudaStream_t> deallocationStream = std::nullopt)
+      : DeviceBuffer<Allocator>(deallocationStream),
+        ImageUtils26::StridedImageInfoBufferBase<DataTypeT, StrideInBytesT,
+                                                 HeightT>() {
+    init(allocationStream);
+  }
+
   using HostBufferType =
       HostStridedDataBuffer<DataTypeT, StrideInBytesT, HeightT>;
 
@@ -46,14 +66,25 @@ class DeviceStridedDataBuffer
 
  private:
   void init(std::optional<cudaStream_t> allocationStream) {
-    auto size = (ImageUtils26::SizeOfPixelChannel<DataTypeT> * this->channels() * this->width() * this->height()).value;
+    auto size = (this->strideInBytes() * this->height()).value;
 
     this->allocate(allocationStream, size);
   }
 };
 
-template <typename DataType, std::uint16_t S, std::uint16_t H, typename Allocator = DefaultAllocator>
-DeviceStridedDataBuffer(ImageUtils26::ConstExprDataType<DataType>, ImageUtils26::ConstExprStrideInBytes<S>,  ImageUtils26::ConstExprHeight<H>, ConstExprAllocator<Allocator>) 
--> DeviceStridedDataBuffer<DataType, ImageUtils26::FixedStrideInBytes<S>,  ImageUtils26::FixedHeight<H>, Allocator>;
+template <typename DataType, std::size_t S, std::uint16_t H, typename Allocator>
+DeviceStridedDataBuffer(ImageUtils26::ConstExprDataType<DataType>,
+                        ImageUtils26::ConstExprStrideInBytes<S>,
+                        ImageUtils26::ConstExprHeight<H>,
+                        ConstExprAllocator<Allocator>)
+    -> DeviceStridedDataBuffer<DataType, ImageUtils26::FixedStrideInBytes<S>,
+                               ImageUtils26::FixedHeight<H>, Allocator>;
+
+template <typename DataType, std::size_t S, std::uint16_t H>
+DeviceStridedDataBuffer(ImageUtils26::ConstExprDataType<DataType>,
+                        ImageUtils26::ConstExprStrideInBytes<S>,
+                        ImageUtils26::ConstExprHeight<H>)
+    -> DeviceStridedDataBuffer<DataType, ImageUtils26::FixedStrideInBytes<S>,
+                               ImageUtils26::FixedHeight<H>, DefaultAllocator>;
 
 }  // namespace NvUtils26
