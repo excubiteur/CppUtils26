@@ -1,34 +1,32 @@
+// Using template metaprogramming and C++26 reflection
+// to allow gstreamer plugin elements to be written as
+// plain classes. WIP
 
-template <typename T>
-struct PropertySpec {
-  using type = T;
-};
+#include <GstUtils26/Plugin.h>
+#include <GstUtils26/TransformBase.h>
+#include <gst/gstpad.h>
 
-template <const char* name>
-struct Info {
-  static constexpr auto n = name;
-};
+using namespace GstUtils26;
 
-template <const char* name>
-static constexpr auto Info2 = Info<name>{};
+class ExampleTransformElement : public TransformBase<"plugin_template"> {
+  // Property getter and setter will pick this up.
+  [[= GetterSetter<"something">]] int m_something;
 
-template <typename T>
-static constexpr auto Property = PropertySpec<T>{};
-
-class GenericPlugin {
-  static void get_property...
-};
-
-namespace PluginName {
-struct MyStruct;
-
-class MyPlugin {
  public:
-  [[= Property<"property">]] static void setBlah(MyStruct* int);
-}
+  // Override by duck typing
+  GstFlowReturn transform_ip(GstBuffer* buffer) { return {}; }
+};
 
-consteval {
-  look for boiler plate
-}
+using PluginType =
+    Plugin<{GST_VERSION_MAJOR, GST_VERSION_MINOR, "plugin", "plugin_template",
+            PACKAGE_VERSION, GST_LICENSE, "https://example.com",
+            GST_PACKAGE_NAME, GST_PACKAGE_ORIGIN, ""},
+           ExampleTransformElement>;
 
-}  // namespace PluginName
+extern "C" {
+void gst_plugin_plugin_register(void) { PluginType::registerPlugin(); }
+
+const GstPluginDesc* gst_plugin_plugin_get_desc(void) {
+  return PluginType::getDesc();
+}
+}

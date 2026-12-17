@@ -1,0 +1,123 @@
+#pragma once
+/*
+ * Copyright © 2026 Frederick Koh
+ *
+ * This software is released into the public domain under The Unlicense.
+ * You are free to use, modify, distribute, sublicense, and sell this software
+ * for any purpose, commercial or non-commercial, without restriction.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+ *
+ * See https://unlicense.org/ for the full license text.
+ */
+
+#include <MetaUtils26/FixedString.h>
+#include <MetaUtils26/TypeList.h>
+#include "MetaUtils26/MiscTraits.h"
+
+#include <meta>
+#include <type_traits>
+
+namespace MetaUtils26 {
+
+template <FixedString name>
+struct Property {
+  static constexpr auto Name = name;
+};
+
+struct NullPropertyInfo {};
+
+// Data members only
+template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
+struct GetterSetterTag {
+  using type = Property<name>;
+};
+
+// Data members and getters
+template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
+struct GetterTag {
+  using type = Property<name>;
+};
+
+// Data members and setters
+template <FixedString name>
+struct SetterTag {
+  using type = Property<name>;
+};
+
+template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
+struct SetterOnlyTag {
+  using type = Property<name>;
+};
+
+template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
+static constexpr auto GetterSetter = GetterSetterTag<name, PropertyInfo>{};
+
+template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
+static constexpr auto Getter = GetterTag<name, PropertyInfo>{};
+
+template <FixedString name>
+static constexpr auto Setter = SetterTag<name>{};
+
+template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
+static constexpr auto SetterOnly = SetterOnlyTag<name, PropertyInfo>{};
+
+template <auto DataMember, auto Annotation>
+  requires std::is_member_object_pointer_v<decltype(DataMember)>
+struct PointerToAnnotatedDataMember {
+  static constexpr auto value = DataMember;
+  static constexpr auto annotation = Annotation;
+};
+
+template <typename T>
+consteval auto ExtractPointersToAnnotatedDataMembers() {
+  using namespace std::meta;
+
+  // Obtain all non-static data members.
+  static constexpr auto members = std::define_static_array(
+      std::meta::nonstatic_data_members_of(^^T, access_context::current()));
+
+  // Count all annotations.
+  constexpr std::size_t count = []() consteval {
+    std::size_t n = 0;
+
+    template for (constexpr auto member : members) { n += annotations_of(member).size(); }
+
+    return n;
+  }();
+
+  // Generate template arguments.
+  static constexpr auto args = []() consteval {
+    std::array<info, count> result{};
+    std::size_t i = 0;
+
+    template for (constexpr auto member : members) {
+      template for (constexpr auto annotation : define_static_array(annotations_of(member))) {
+        constexpr auto pointer = &[:member:];
+
+        result[i++] = substitute(^^PointerToAnnotatedDataMember,
+                                 {
+                                     reflect_constant(pointer), constant_of(annotation)});
+      }
+    }
+
+    return result;
+  }();
+
+  constexpr auto result = substitute(^^MetaUtils26::TypeList, args);
+
+  return typename[:result:]{};
+}
+
+template <typename PropertyList, size_t I>
+static constexpr auto PropertyName =
+    std::string_view(decltype(PropertyList::template GetItem<I>::annotation)::type::Name);
+
+template <typename PropertyList, size_t I>
+static constexpr auto MemberObjectPointer = PropertyList::template GetItem<I>::value;
+
+template <typename PropertyList, size_t I>
+using PropertyDataType =
+    MetaUtils26::DataMemberType<std::decay_t<decltype(MemberObjectPointer<PropertyList, I>)>>;
+
+}  // namespace MetaUtils26

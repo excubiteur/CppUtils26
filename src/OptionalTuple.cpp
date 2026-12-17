@@ -6,6 +6,8 @@
 
 #include <MetaUtils26/OptionalTuple.h>
 
+#include <string>
+
 std::optional<int> init_a() { return 10; }
 
 std::optional<double> init_b() { return 20.5; }

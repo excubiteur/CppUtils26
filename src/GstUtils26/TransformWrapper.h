@@ -1,0 +1,318 @@
+#pragma once
+/*
+ * Copyright © 2026 Frederick Koh
+ *
+ * This software is released into the public domain under The Unlicense.
+ * You are free to use, modify, distribute, sublicense, and sell this software
+ * for any purpose, commercial or non-commercial, without restriction.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+ *
+ * See https://unlicense.org/ for the full license text.
+ */
+
+#include <GstUtils26/TransformConcepts.h>
+#include <MetaUtils26/Property.h>
+
+namespace GstUtils26 {
+
+template <typename T>
+class TransformWrapper {
+  struct TransformClass {
+    GstBaseTransformClass parent;
+  };
+
+  struct Transform {
+    GstBaseTransform parent;
+    T transform;
+  };
+
+  static void classInit(GstBaseTransformClass* klass) {
+    overrideBaseTransformFunctions(klass);
+  }
+
+  static void init(Transform* transforParent) {
+    void* transform = &transforParent->transform;
+    // Apply default constructor using placement new
+    new (transform) T();
+  }
+
+  static void deinit(GObject* object) {
+    Transform* self = reinterpret_cast<Transform*>(object);
+    self->transform.~T();
+  }
+
+ public:
+  static GType getType() {
+    // C++11 guarantees thread safety
+    static GType g_define_type_id = g_type_register_static_simple(
+        (gst_base_transform_get_type()),
+        g_intern_static_string("GstPluginTemplate"), sizeof(TransformClass),
+        (GClassInitFunc)(void (*)(void))&classInit, sizeof(Transform),
+        (GInstanceInitFunc)(void (*)(void))init, (GTypeFlags)0);
+    return g_define_type_id;
+  }
+
+  using TransformType = T;
+
+  static constexpr auto Name = TransformType::Name;
+
+  static void setProperty(GObject* object, guint prop_id, const GValue* value,
+                          GParamSpec* pspec) {}
+
+  static T* getTransformPtr(GstBaseTransform* base) {
+    return &reinterpret_cast<Transform*>(base)->transform;
+  }
+
+  // transform_caps
+  static GstCaps* wrap_transform_caps(GstBaseTransform* base,
+                                      GstPadDirection direction, GstCaps* caps,
+                                      GstCaps* filter)
+    requires ImplementsTransformCaps<TransformType>
+  {
+    return getTransformPtr(base)->transform_caps(direction, caps, filter);
+  }
+
+  // fixate_caps
+  static GstCaps* wrap_fixate_caps(GstBaseTransform* base,
+                                   GstPadDirection direction, GstCaps* caps,
+                                   GstCaps* othercaps)
+    requires ImplementsFixateCaps<TransformType>
+  {
+    return getTransformPtr(base)->fixate_caps(direction, caps, othercaps);
+  }
+
+  // accept_caps
+  static gboolean wrap_accept_caps(GstBaseTransform* base,
+                                   GstPadDirection direction, GstCaps* caps)
+    requires ImplementsAcceptCaps<TransformType>
+  {
+    return getTransformPtr(base)->accept_caps(direction, caps);
+  }
+
+  // set_caps
+  static gboolean wrap_set_caps(GstBaseTransform* base, GstCaps* incaps,
+                                GstCaps* outcaps)
+    requires ImplementsSetCaps<TransformType>
+  {
+    return getTransformPtr(base)->set_caps(incaps, outcaps);
+  }
+
+  // query
+  static gboolean wrap_query(GstBaseTransform* base, GstPadDirection direction,
+                             GstQuery* query)
+    requires ImplementsQuery<TransformType>
+  {
+    return getTransformPtr(base)->query(direction, query);
+  }
+
+  // decide_allocation
+  static gboolean wrap_decide_allocation(GstBaseTransform* base,
+                                         GstQuery* query)
+    requires ImplementsDecideAllocation<TransformType>
+  {
+    return getTransformPtr(base)->decide_allocation(query);
+  }
+
+  // filter_meta
+  static gboolean wrap_filter_meta(GstBaseTransform* base, GstQuery* query,
+                                   GType api, const GstStructure* params)
+    requires ImplementsFilterMeta<TransformType>
+  {
+    return getTransformPtr(base)->filter_meta(query, api, params);
+  }
+
+  // propose_allocation
+  static gboolean wrap_propose_allocation(GstBaseTransform* base,
+                                          GstQuery* decide_query,
+                                          GstQuery* query)
+    requires ImplementsProposeAllocation<TransformType>
+  {
+    return getTransformPtr(base)->propose_allocation(decide_query, query);
+  }
+
+  // transform_size
+  static gboolean wrap_transform_size(GstBaseTransform* base,
+                                      GstPadDirection direction, GstCaps* caps,
+                                      gsize size, GstCaps* othercaps,
+                                      gsize* othersize)
+    requires ImplementsTransformSize<TransformType>
+  {
+    return getTransformPtr(base)->transform_size(direction, caps, size,
+                                                 othercaps, othersize);
+  }
+
+  // get_unit_size
+  static gboolean wrap_get_unit_size(GstBaseTransform* base, GstCaps* caps,
+                                     gsize* size)
+    requires ImplementsGetUnitSize<TransformType>
+  {
+    return getTransformPtr(base)->get_unit_size(caps, size);
+  }
+
+  // start
+  static gboolean wrap_start(GstBaseTransform* base)
+    requires ImplementsStart<TransformType>
+  {
+    return getTransformPtr(base)->start();
+  }
+
+  // stop
+  static gboolean wrap_stop(GstBaseTransform* base)
+    requires ImplementsStop<TransformType>
+  {
+    return getTransformPtr(base)->stop();
+  }
+
+  // sink_event
+  static gboolean wrap_sink_event(GstBaseTransform* base, GstEvent* event)
+    requires ImplementsSinkEvent<TransformType>
+  {
+    return getTransformPtr(base)->sink_event(event);
+  }
+
+  // src_event
+  static gboolean wrap_src_event(GstBaseTransform* base, GstEvent* event)
+    requires ImplementsSrcEvent<TransformType>
+  {
+    return getTransformPtr(base)->src_event(event);
+  }
+
+  // prepare_output_buffer
+  static GstFlowReturn wrap_prepare_output_buffer(GstBaseTransform* base,
+                                                  GstBuffer* input,
+                                                  GstBuffer** outbuf)
+    requires ImplementsPrepareOutputBuffer<TransformType>
+  {
+    return getTransformPtr(base)->prepare_output_buffer(input, outbuf);
+  }
+
+  // copy_metadata
+  static gboolean wrap_copy_metadata(GstBaseTransform* base, GstBuffer* input,
+                                     GstBuffer* outbuf)
+    requires ImplementsCopyMetadata<TransformType>
+  {
+    return getTransformPtr(base)->copy_metadata(input, outbuf);
+  }
+
+  // transform_meta
+  static gboolean wrap_transform_meta(GstBaseTransform* base, GstBuffer* outbuf,
+                                      GstMeta* meta, GstBuffer* inbuf)
+    requires ImplementsTransformMeta<TransformType>
+  {
+    return getTransformPtr(base)->transform_meta(outbuf, meta, inbuf);
+  }
+
+  // before_transform
+  static void wrap_before_transform(GstBaseTransform* base, GstBuffer* buffer)
+    requires ImplementsBeforeTransform<TransformType>
+  {
+    getTransformPtr(base)->before_transform(buffer);
+  }
+
+  // transform
+  static GstFlowReturn wrap_transform(GstBaseTransform* base, GstBuffer* inbuf,
+                                      GstBuffer* outbuf)
+    requires ImplementsTransform<TransformType>
+  {
+    return getTransformPtr(base)->transform(inbuf, outbuf);
+  }
+
+  // transform_ip
+  static GstFlowReturn wrap_transform_ip(GstBaseTransform* base,
+                                         GstBuffer* buffer)
+    requires ImplementsTransformIp<TransformType>
+  {
+    return getTransformPtr(base)->transform_ip(buffer);
+  }
+
+  // submit_input_buffer
+  static GstFlowReturn wrap_submit_input_buffer(GstBaseTransform* base,
+                                                gboolean is_discont,
+                                                GstBuffer* input)
+    requires ImplementsSubmitInputBuffer<TransformType>
+  {
+    return getTransformPtr(base)->submit_input_buffer(is_discont, input);
+  }
+
+  // generate_output
+  static GstFlowReturn wrap_generate_output(GstBaseTransform* base,
+                                            GstBuffer** outbuf)
+    requires ImplementsGenerateOutput<TransformType>
+  {
+    return getTransformPtr(base)->generate_output(outbuf);
+  }
+
+  static void overrideBaseTransformFunctions(GstBaseTransformClass* klass) {
+    // Destructor
+    GObjectClass* objClass = G_OBJECT_CLASS(klass);
+    objClass->finalize = &deinit;
+
+    if constexpr (ImplementsTransformCaps<TransformType>)
+      klass->transform_caps = &wrap_transform_caps;
+
+    if constexpr (ImplementsFixateCaps<TransformType>)
+      klass->fixate_caps = &wrap_fixate_caps;
+
+    if constexpr (ImplementsAcceptCaps<TransformType>)
+      klass->accept_caps = &wrap_accept_caps;
+
+    if constexpr (ImplementsSetCaps<TransformType>)
+      klass->set_caps = &wrap_set_caps;
+
+    if constexpr (ImplementsQuery<TransformType>) klass->query = &wrap_query;
+
+    if constexpr (ImplementsDecideAllocation<TransformType>)
+      klass->decide_allocation = &wrap_decide_allocation;
+
+    if constexpr (ImplementsFilterMeta<TransformType>)
+      klass->filter_meta = &wrap_filter_meta;
+
+    if constexpr (ImplementsProposeAllocation<TransformType>)
+      klass->propose_allocation = &wrap_propose_allocation;
+
+    if constexpr (ImplementsTransformSize<TransformType>)
+      klass->transform_size = &wrap_transform_size;
+
+    if constexpr (ImplementsGetUnitSize<TransformType>)
+      klass->get_unit_size = &wrap_get_unit_size;
+
+    if constexpr (ImplementsStart<TransformType>) klass->start = &wrap_start;
+
+    if constexpr (ImplementsStop<TransformType>) klass->stop = &wrap_stop;
+
+    if constexpr (ImplementsSinkEvent<TransformType>)
+      klass->sink_event = &wrap_sink_event;
+
+    if constexpr (ImplementsSrcEvent<TransformType>)
+      klass->src_event = &wrap_src_event;
+
+    if constexpr (ImplementsPrepareOutputBuffer<TransformType>)
+      klass->prepare_output_buffer = &wrap_prepare_output_buffer;
+
+    if constexpr (ImplementsCopyMetadata<TransformType>)
+      klass->copy_metadata = &wrap_copy_metadata;
+
+    if constexpr (ImplementsTransformMeta<TransformType>)
+      klass->transform_meta = &wrap_transform_meta;
+
+    if constexpr (ImplementsBeforeTransform<TransformType>)
+      klass->before_transform = &wrap_before_transform;
+
+    if constexpr (ImplementsTransform<TransformType>)
+      klass->transform = &wrap_transform;
+
+    if constexpr (ImplementsTransformIp<TransformType>)
+      klass->transform_ip = &wrap_transform_ip;
+
+    if constexpr (ImplementsSubmitInputBuffer<TransformType>)
+      klass->submit_input_buffer = &wrap_submit_input_buffer;
+
+    if constexpr (ImplementsGenerateOutput<TransformType>)
+      klass->generate_output = &wrap_generate_output;
+  }
+};
+
+}  // namespace GstUtils26
+
+GstPluginDesc g;

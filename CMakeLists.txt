@@ -34,6 +34,8 @@ find_package(Boost CONFIG REQUIRED COMPONENTS conan system)
 
 find_package(magic_enum REQUIRED)
 
+find_package(mp-units REQUIRED)
+
 find_package(CUDAToolkit REQUIRED)
 
 add_executable(NPPDistanceTransform src/NPPDistanceTransform.cpp)
@@ -70,3 +72,55 @@ add_executable(OptionalTuple src/OptionalTuple.cpp)
 target_include_directories(OptionalTuple PRIVATE
     src    
 )
+
+find_package(PkgConfig REQUIRED)
+
+pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET
+    gstreamer-1.0
+    gstreamer-base-1.0
+    gstreamer-controller-1.0
+)
+
+add_library(GstPluginExample MODULE
+    src/GstPluginExample.cpp
+)
+
+target_include_directories(GstPluginExample PRIVATE
+    src    
+)
+
+target_link_libraries(GstPluginExample
+    PRIVATE PkgConfig::GSTREAMER     boost::boost  
+)
+
+target_compile_definitions(GstPluginExample PRIVATE
+    PACKAGE="gst-plugin-example"
+    PACKAGE_VERSION="1.0.0"
+    GST_LICENSE="LGPL"
+    GST_PACKAGE_NAME="GStreamer Plugin Example"
+    GST_PACKAGE_ORIGIN="https://example.com"
+)
+
+set_target_properties(GstPluginExample PROPERTIES
+    PREFIX "lib"
+    OUTPUT_NAME "gstplugin"
+)
+
+install(TARGETS GstPluginExample
+    LIBRARY DESTINATION lib/gstreamer-1.0
+)
+
+add_executable(Experiment
+    src/Experiment.cpp
+)
+
+target_include_directories(Experiment PRIVATE
+    src    
+)
+
+target_link_libraries(Experiment
+    PRIVATE PkgConfig::GSTREAMER         boost::boost  
+)
+
+
+
