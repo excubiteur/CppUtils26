@@ -1,6 +1,6 @@
 // Using template metaprogramming and C++26 reflection
 // to allow gstreamer plugin elements to be written as
-// plain classes. WIP
+// C++ classes with annotations. WIP
 
 #include <GstUtils26/Plugin.h>
 #include <GstUtils26/TransformBase.h>
