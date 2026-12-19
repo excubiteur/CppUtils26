@@ -42,7 +42,7 @@ struct TypeList {
       boost::mp11::mp_rename<boost::mp11::mp_append<type, L>, TypeList>;
 
   template <template <typename...> class L>
-  using Rename = boost::mp11::mp_rename<type, L>;
+  using CopyParamsTo = boost::mp11::mp_rename<type, L>;
 
   using Unique = boost::mp11::mp_rename<boost::mp11::mp_unique<type>, TypeList>;
 
@@ -72,7 +72,7 @@ template <typename T>
 using AsTypeList = boost::mp11::mp_rename<T, TypeList>;
 
 template <typename... Ts>
-struct Values {
+struct GetValuesFromTypes {
   template <typename T>
   constexpr static T cast[]{static_cast<T>(Ts::value)...};
 };
@@ -81,6 +81,11 @@ template <auto Lambda>
 struct Callable {
   template <typename T>
   using GetReturnType = decltype(Lambda(std::declval<T>()));
+};
+
+template <auto V>
+struct MetaValue {
+  static constexpr auto value = V;
 };
 
 template <FixedString Value>

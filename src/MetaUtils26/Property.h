@@ -31,23 +31,31 @@ struct NullPropertyInfo {};
 template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
 struct GetterSetterTag {
   using type = Property<name>;
+  static constexpr bool gettable = true;
+  static constexpr bool settable = true;
 };
 
 // Data members and getters
 template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
 struct GetterTag {
   using type = Property<name>;
+  static constexpr bool gettable = true;
+  static constexpr bool settable = false;
 };
 
 // Data members and setters
 template <FixedString name>
 struct SetterTag {
   using type = Property<name>;
+  static constexpr bool gettable = false;
+  static constexpr bool settable = true;
 };
 
 template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
 struct SetterOnlyTag {
   using type = Property<name>;
+  static constexpr bool gettable = false;
+  static constexpr bool settable = true;
 };
 
 template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
@@ -109,15 +117,38 @@ consteval auto ExtractPointersToAnnotatedDataMembers() {
   return typename[:result:]{};
 }
 
-template <typename PropertyList, size_t I>
-static constexpr auto PropertyName =
-    std::string_view(decltype(PropertyList::template GetItem<I>::annotation)::type::Name);
+template <typename T>
+concept IsPointerToAnnotatedDataMember = requires {
+  T::value;
+  T::annotation;
+  typename PointerToAnnotatedDataMember<T::value, T::annotation>;
+  { PointerToAnnotatedDataMember<T::value, T::annotation>{} } -> std::same_as<T>;
+};
 
-template <typename PropertyList, size_t I>
-static constexpr auto MemberObjectPointer = PropertyList::template GetItem<I>::value;
+template <IsPointerToAnnotatedDataMember T>
+using PropertyName = MetaUtils26::MetaString<decltype(T::annotation)::type::Name>;
 
-template <typename PropertyList, size_t I>
+template <IsPointerToAnnotatedDataMember T>
+using AnnotatesGettable = MetaUtils26::MetaValue<decltype(T::annotation)::gettable>;
+
+template <IsPointerToAnnotatedDataMember T>
+using AnnotatesSettable = MetaUtils26::MetaValue<decltype(T::annotation)::settable>;
+
+template <IsPointerToAnnotatedDataMember T>
+using MemberObjectPointer = MetaUtils26::MetaValue<T::value>;
+
+template <IsPointerToAnnotatedDataMember T>
 using PropertyDataType =
-    MetaUtils26::DataMemberType<std::decay_t<decltype(MemberObjectPointer<PropertyList, I>)>>;
+    MetaUtils26::DataMemberType<std::decay_t<decltype(MemberObjectPointer<T>::value)>>;
+
+template <IsPointerToAnnotatedDataMember T>
+auto GetPropValue(const auto* obj) {
+  return obj->*T::value;
+}
+
+template <IsPointerToAnnotatedDataMember T, typename U>
+void SetPropValue(auto* obj, U&& value) {
+  obj->*T::value = std::forward<U>(value);
+}
 
 }  // namespace MetaUtils26
