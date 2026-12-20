@@ -62,7 +62,7 @@ struct TypeList {
   constexpr static auto empty = Empty::value;
 
   template <class F>
-  auto WithRuntimeIndex(std::size_t i, F&& f) {
+  static auto WithRuntimeIndex(std::size_t i, F&& f) {
     return boost::mp11::mp_with_index<sizeof...(Ts)>(
         i, [&f](auto I) { return f(GetItem<I>{}); });
   }

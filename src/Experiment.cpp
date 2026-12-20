@@ -54,10 +54,26 @@ static_assert(settable[0]);
 static_assert(!settable[1]);
 static_assert(settable[2]);
 
+auto GetValue(const Person* p, size_t i) {
+  return Result::WithRuntimeIndex(i, [&]<typename PropTypeInfo>(PropTypeInfo) {
+    return GetPropValue<PropTypeInfo>(p);
+  });
+}
+
+template <typename T>
+void SetValue(const Person* p, size_t i, T&& val) {
+  Result::WithRuntimeIndex(i, [&]<typename PropTypeInfo>(PropTypeInfo) {
+    SetPropValue<PropTypeInfo>(p, std::forward<T>(val));
+  });
+}
+
 int main() {
   Person p;
 
-  MetaUtils26::SetPropValue<Result::GetItem<0>>(&p, 10);
-  auto val = MetaUtils26::GetPropValue<Result::GetItem<0>>(&p);
-  assert(val == 10);
+  p.age = 10;
+
+  assert(GetValue(&p, 0) == 10);
+
+  MetaUtils26::SetPropValue<Result::GetItem<0>>(&p, 15);
+  assert(p.age == 15);
 }
