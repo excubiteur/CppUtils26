@@ -61,7 +61,7 @@ auto GetValue(const Person* p, size_t i) {
 }
 
 template <typename T>
-void SetValue(const Person* p, size_t i, T&& val) {
+void SetValue(Person* p, size_t i, T&& val) {
   Result::WithRuntimeIndex(i, [&]<typename PropTypeInfo>(PropTypeInfo) {
     SetPropValue<PropTypeInfo>(p, std::forward<T>(val));
   });
@@ -74,6 +74,6 @@ int main() {
 
   assert(GetValue(&p, 0) == 10);
 
-  MetaUtils26::SetPropValue<Result::GetItem<0>>(&p, 15);
+  SetValue(&p, 0, 15);
   assert(p.age == 15);
 }
