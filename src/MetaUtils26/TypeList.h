@@ -12,6 +12,7 @@
  */
 
 #include <boost/mp11.hpp>
+#include <boost/mp11/algorithm.hpp>
 #include <string_view>
 
 #include "MetaUtils26/FixedString.h"
@@ -21,6 +22,9 @@ namespace MetaUtils26 {
 template <typename... Ts>
 struct TypeList {
   using type = boost::mp11::mp_list<Ts...>;
+
+  template <template <typename> class P>
+  using AllOf = boost::mp11::mp_all_of<type, P>;
 
   template <template <typename> class F>
   using Transform =

@@ -17,14 +17,14 @@ struct Person {
   [[= Setter<"Weight">]] float weight;
 };
 
-using Result = decltype(ExtractPointersToAnnotatedDataMembers<Person>());
+using Result = ExtractPointersToAnnotatedDataMembers<Person>;
 
 static_assert(Result::size == 3);
 
 // clang-format off
 static constexpr auto names = Result
   ::Transform<PropertyName>
-  ::CopyParamsTo<MetaUtils26::GetValuesFromTypes>
+  ::CopyParamsTo<GetValuesFromTypes>
   ::cast<std::string_view>;
 // clang-format on
 
@@ -35,7 +35,7 @@ static_assert(names[2] == "Weight");
 // clang-format off
 static constexpr auto gettable = Result
   ::Transform<AnnotatesGettable>
-  ::CopyParamsTo<MetaUtils26::GetValuesFromTypes>
+  ::CopyParamsTo<GetValuesFromTypes>
   ::cast<bool>;
 // clang-format on
 
@@ -46,7 +46,7 @@ static_assert(!gettable[2]);
 // clang-format off
 static constexpr auto settable = Result
   ::Transform<AnnotatesSettable>
-  ::CopyParamsTo<MetaUtils26::GetValuesFromTypes>
+  ::CopyParamsTo<GetValuesFromTypes>
   ::cast<bool>;
 // clang-format on
 
@@ -54,26 +54,13 @@ static_assert(settable[0]);
 static_assert(!settable[1]);
 static_assert(settable[2]);
 
-auto GetValue(const Person* p, size_t i) {
-  return Result::WithRuntimeIndex(i, [&]<typename PropTypeInfo>(PropTypeInfo) {
-    return GetPropValue<PropTypeInfo>(p);
-  });
-}
-
-template <typename T>
-void SetValue(Person* p, size_t i, T&& val) {
-  Result::WithRuntimeIndex(i, [&]<typename PropTypeInfo>(PropTypeInfo) {
-    SetPropValue<PropTypeInfo>(p, std::forward<T>(val));
-  });
-}
-
 int main() {
   Person p;
 
   p.age = 10;
 
-  assert(GetValue(&p, 0) == 10);
+  assert(GetPropValue<Result>(&p, 0) == 10);
 
-  SetValue(&p, 0, 15);
+  SetPropValue<Result>(&p, 0, 15);
   assert(p.age == 15);
 }

@@ -89,4 +89,29 @@ class GAny {
   GType type() const noexcept { return G_VALUE_TYPE(ptr_); }
 };
 
+class GAnyConst {
+  const GValue* ptr_;
+
+ public:
+  explicit GAnyConst(const GValue* ptr) noexcept : ptr_(ptr) {}
+
+  template <typename T>
+  T get() const;
+
+  operator int() const { return g_value_get_int(ptr_); }
+
+  operator double() const { return g_value_get_double(ptr_); }
+
+  operator bool() const { return g_value_get_boolean(ptr_); }
+
+  operator std::string() const {
+    const char* s = g_value_get_string(ptr_);
+    return s ? s : "";
+  }
+
+  const GValue* get() const noexcept { return ptr_; }
+
+  GType type() const noexcept { return G_VALUE_TYPE(ptr_); }
+};
+
 }  // namespace GstUtils26

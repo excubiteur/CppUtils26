@@ -78,12 +78,12 @@ struct PointerToAnnotatedDataMember {
 };
 
 template <typename T>
-consteval auto ExtractPointersToAnnotatedDataMembers() {
+consteval auto ExtractPointersToAnnotatedDataMembersImpl() {
   using namespace std::meta;
 
   // Obtain all non-static data members.
   static constexpr auto members = std::define_static_array(
-      std::meta::nonstatic_data_members_of(^^T, access_context::current()));
+      std::meta::nonstatic_data_members_of(^^T, access_context::unchecked()));
 
   // Count all annotations.
   constexpr std::size_t count = []() consteval {
@@ -118,6 +118,10 @@ consteval auto ExtractPointersToAnnotatedDataMembers() {
 }
 
 template <typename T>
+using ExtractPointersToAnnotatedDataMembers =
+    decltype(ExtractPointersToAnnotatedDataMembersImpl<T>());
+
+template <typename T>
 concept IsPointerToAnnotatedDataMember = requires {
   T::value;
   T::annotation;
@@ -149,6 +153,28 @@ auto GetPropValue(const auto* obj) {
 template <IsPointerToAnnotatedDataMember T, typename U>
 void SetPropValue(auto* obj, U&& value) {
   obj->*T::value = std::forward<U>(value);
+}
+
+template <typename T>
+using PredPointerToAnnotatedDataMember = boost::mp11::mp_bool<IsPointerToAnnotatedDataMember<T>>;
+
+template <typename T>
+concept IsListOfPointerToAnnotatedDataMember = requires {
+  typename T::template AllOf<PredPointerToAnnotatedDataMember>;
+  requires T::template AllOf<PredPointerToAnnotatedDataMember>::value;
+};
+
+template <IsListOfPointerToAnnotatedDataMember PropList>
+auto GetPropValue(const auto* p, size_t i) {
+  return PropList::WithRuntimeIndex(
+      i, [&]<typename PropTypeInfo>(PropTypeInfo) { return GetPropValue<PropTypeInfo>(p); });
+}
+
+template <IsListOfPointerToAnnotatedDataMember PropList, typename T>
+void SetPropValue(auto* p, size_t i, T&& val) {
+  PropList::WithRuntimeIndex(i, [&]<typename PropTypeInfo>(PropTypeInfo) {
+    SetPropValue<PropTypeInfo>(p, std::forward<T>(val));
+  });
 }
 
 }  // namespace MetaUtils26

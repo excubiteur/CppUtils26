@@ -12,6 +12,7 @@
  */
 
 #include <GstUtils26/TransformConcepts.h>
+#include <GstUtils26/Value.h>
 #include <MetaUtils26/Property.h>
 
 namespace GstUtils26 {
@@ -57,11 +58,29 @@ class TransformWrapper {
 
   static constexpr auto Name = TransformType::Name;
 
-  static void setProperty(GObject* object, guint prop_id, const GValue* value,
-                          GParamSpec* pspec) {}
-
   static T* getTransformPtr(GstBaseTransform* base) {
     return &reinterpret_cast<Transform*>(base)->transform;
+  }
+
+  static T* getTransformPtr(GObject* base) {
+    return &reinterpret_cast<Transform*>(base)->transform;
+  }
+
+  using PropList =
+      MetaUtils26::ExtractPointersToAnnotatedDataMembers<TransformType>;
+
+  static void getProperty(GObject* object, guint prop_id, GValue* value,
+                          GParamSpec* pspec) {
+    GAny v(value);
+    v = MetaUtils26::GetPropValue<PropList>(getTransformPtr(object),
+                                            prop_id - 1);
+  }
+
+  static void setProperty(GObject* object, guint prop_id, const GValue* value,
+                          GParamSpec* pspec) {
+    GAnyConst v(value);
+    MetaUtils26::SetPropValue<PropList>(getTransformPtr(object), prop_id - 1,
+                                        v);
   }
 
   // transform_caps
@@ -248,6 +267,9 @@ class TransformWrapper {
     GObjectClass* objClass = G_OBJECT_CLASS(klass);
     objClass->finalize = &deinit;
 
+    objClass->get_property = getProperty;
+    objClass->set_property = setProperty;
+
     if constexpr (ImplementsTransformCaps<TransformType>)
       klass->transform_caps = &wrap_transform_caps;
 
@@ -314,5 +336,3 @@ class TransformWrapper {
 };
 
 }  // namespace GstUtils26
-
-GstPluginDesc g;
