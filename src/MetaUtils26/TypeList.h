@@ -11,6 +11,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
+// Make boost::mp11 code sequential and left to right
+// rather than nested and right to left. Plus some conveniences
+
 #include <MetaUtils26/FixedString.h>
 
 #include <boost/mp11.hpp>
@@ -104,6 +107,9 @@ class TypeList {
 
 template <typename T>
 using AsTypeList = boost::mp11::mp_rename<T, TypeList>;
+
+// boost::mp11::mp_list is only for types
+// Lift values into types to work with values in mp_list
 
 template <typename... Ts>
 struct GetValuesFromTypes {
