@@ -3,14 +3,18 @@
 // C++ classes with annotations. WIP
 
 #include <GstUtils26/Plugin.h>
+#include <GstUtils26/PropDesc.h>
 #include <GstUtils26/TransformBase.h>
+#include <glib-object.h>
+#include <gst/gstenumtypes.h>
 #include <gst/gstpad.h>
 
 using namespace GstUtils26;
 
 class ExampleTransformElement : public TransformBase<"plugin_template"> {
   // Property getter and setter will pick this up.
-  [[= GetterSetter<"something">]] int m_something;
+  [[= GetterSetter<"something", NumericPropDesc{"SomeNick", "SomeBlurb", 0, 100,
+                                                0}>]] int m_something;
 
  public:
   // Override by duck typing
