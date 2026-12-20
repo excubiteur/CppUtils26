@@ -23,7 +23,7 @@ static_assert(Result::size == 3);
 
 // clang-format off
 static constexpr auto names = Result
-  ::Transform<PropertyName>
+  ::TransformToCallableReturnType<[]<typename T>(T) { return  MetaUtils26::MetaString<decltype(T::annotation)::type::Name>{}; }>
   ::CopyParamsTo<GetValuesFromTypes>
   ::cast<std::string_view>;
 // clang-format on
@@ -34,7 +34,7 @@ static_assert(names[2] == "Weight");
 
 // clang-format off
 static constexpr auto gettable = Result
-  ::Transform<AnnotatesGettable>
+  ::TransformToCallableReturnType<[]<typename T>(T) { return MetaUtils26::MetaValue<decltype(T::annotation)::gettable>{}; }>
   ::CopyParamsTo<GetValuesFromTypes>
   ::cast<bool>;
 // clang-format on
@@ -45,7 +45,7 @@ static_assert(!gettable[2]);
 
 // clang-format off
 static constexpr auto settable = Result
-  ::Transform<AnnotatesSettable>
+  ::TransformToCallableReturnType<[]<typename T>(T) { return  MetaUtils26::MetaValue<decltype(T::annotation)::settable>{}; }>
   ::CopyParamsTo<GetValuesFromTypes>
   ::cast<bool>;
 // clang-format on

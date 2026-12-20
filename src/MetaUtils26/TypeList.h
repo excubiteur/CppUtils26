@@ -11,16 +11,23 @@
  * See https://unlicense.org/ for the full license text.
  */
 
+#include <MetaUtils26/FixedString.h>
+
 #include <boost/mp11.hpp>
 #include <boost/mp11/algorithm.hpp>
-#include <string_view>
-
-#include "MetaUtils26/FixedString.h"
+#include <utility>
 
 namespace MetaUtils26 {
 
 template <typename... Ts>
-struct TypeList {
+class TypeList {
+  template <auto Lambda>
+  struct CallableReturnType {
+    template <typename T>
+    using fn = decltype(Lambda(std::declval<T>()));
+  };
+
+ public:
   using type = boost::mp11::mp_list<Ts...>;
 
   template <template <typename> class P>
@@ -36,10 +43,33 @@ struct TypeList {
   template <template <typename> class F>
   using TransformMany = Transform<F>::Join;
 
+  // Use a lambda instead of a mp11 "metafunction"
+  template <auto F>
+  using TransformToCallableReturnType = boost::mp11::mp_rename<
+      boost::mp11::mp_transform_q<CallableReturnType<F>, type>, TypeList>;
+
+  template <auto&& F>
+  using TransformManyToCallableReturnType =
+      TransformToCallableReturnType<F>::Join;
+
   template <typename F>
   using Filter =
       boost::mp11::mp_rename<boost::mp11::mp_filter<F::template fn, type>,
                              TypeList>;
+
+  template <typename F>
+  static void DoForEach(F&& f) {
+    boost::mp11::mp_for_each<type>(std::forward<F>(f));
+  }
+
+  template <typename F>
+  static void DoForEachWithIndex(F&& f) {
+    using namespace boost::mp11;
+    mp_for_each<mp_iota_c<mp_size<type>::value>>([&f](auto i) {
+      using T = mp_at_c<type, decltype(i)::value>;
+      f(i, mp_identity<T>{});
+    });
+  }
 
   template <typename L>
   using Append =
@@ -79,12 +109,6 @@ template <typename... Ts>
 struct GetValuesFromTypes {
   template <typename T>
   constexpr static T cast[]{static_cast<T>(Ts::value)...};
-};
-
-template <auto Lambda>
-struct Callable {
-  template <typename T>
-  using GetReturnType = decltype(Lambda(std::declval<T>()));
 };
 
 template <auto V>

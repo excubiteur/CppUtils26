@@ -262,10 +262,17 @@ class TransformWrapper {
     return getTransformPtr(base)->generate_output(outbuf);
   }
 
+  static void installProperties() {
+    PropList::DoForEachWithIndex([]<typename I, typename PropInfo>(
+                                     I, PropInfo) { auto index = I::value; });
+  }
+
   static void overrideBaseTransformFunctions(GstBaseTransformClass* klass) {
     // Destructor
     GObjectClass* objClass = G_OBJECT_CLASS(klass);
     objClass->finalize = &deinit;
+
+    installProperties();
 
     objClass->get_property = getProperty;
     objClass->set_property = setProperty;

@@ -130,15 +130,6 @@ concept IsPointerToAnnotatedDataMember = requires {
 };
 
 template <IsPointerToAnnotatedDataMember T>
-using PropertyName = MetaUtils26::MetaString<decltype(T::annotation)::type::Name>;
-
-template <IsPointerToAnnotatedDataMember T>
-using AnnotatesGettable = MetaUtils26::MetaValue<decltype(T::annotation)::gettable>;
-
-template <IsPointerToAnnotatedDataMember T>
-using AnnotatesSettable = MetaUtils26::MetaValue<decltype(T::annotation)::settable>;
-
-template <IsPointerToAnnotatedDataMember T>
 using MemberObjectPointer = MetaUtils26::MetaValue<T::value>;
 
 template <IsPointerToAnnotatedDataMember T>

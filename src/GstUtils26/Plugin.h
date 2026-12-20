@@ -12,9 +12,8 @@
  */
 
 #include <GstUtils26/TransformWrapper.h>
+#include <MetaUtils26/FixedString.h>
 #include <gst/gstplugin.h>
-
-#include "MetaUtils26/FixedString.h"
 
 namespace GstUtils26 {
 
