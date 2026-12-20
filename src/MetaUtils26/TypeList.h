@@ -51,7 +51,7 @@ class TypeList {
   using TransformToCallableReturnType = boost::mp11::mp_rename<
       boost::mp11::mp_transform_q<CallableReturnType<F>, type>, TypeList>;
 
-  template <auto&& F>
+  template <auto F>
   using TransformManyToCallableReturnType =
       TransformToCallableReturnType<F>::Join;
 
