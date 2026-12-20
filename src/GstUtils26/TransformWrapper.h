@@ -11,9 +11,11 @@
  * See https://unlicense.org/ for the full license text.
  */
 
+#include <GstUtils26/PropDesc.h>
 #include <GstUtils26/TransformConcepts.h>
 #include <GstUtils26/Value.h>
 #include <MetaUtils26/Property.h>
+#include <glib-object.h>
 
 namespace GstUtils26 {
 
@@ -262,9 +264,28 @@ class TransformWrapper {
     return getTransformPtr(base)->generate_output(outbuf);
   }
 
-  static void installProperties() {
-    PropList::DoForEachWithIndex([]<typename I, typename PropInfo>(
-                                     I, PropInfo) { auto index = I::value; });
+  static void installProperties(GObjectClass* klass) {
+    PropList::DoForEachWithIndex(
+        [&]<typename I, typename PropInfoT>(I, PropInfoT) {
+          static constexpr auto index = I::value;
+          using PropInfo = PropInfoT::type;
+
+          using PropDataType = MetaUtils26::PropertyDataType<PropInfo>;
+          static constexpr auto name = MetaUtils26::PropertyName<PropInfo>;
+          static constexpr auto desc = MetaUtils26::PropertyInfo<PropInfo>;
+          static constexpr bool isGettable = MetaUtils26::IsGettable<PropInfo>;
+          static constexpr bool isSettable = MetaUtils26::IsSettable<PropInfo>;
+
+          static_assert(isGettable || isSettable);
+
+          static constexpr GParamFlags flags = static_cast<GParamFlags>(
+              (isGettable ? (isSettable ? G_PARAM_READWRITE : G_PARAM_READABLE)
+                          : G_PARAM_WRITABLE) |
+              GST_PARAM_CONTROLLABLE);
+
+          g_object_class_install_property(
+              klass, index + 1, paramSpec<PropDataType, desc>(name, flags));
+        });
   }
 
   static void overrideBaseTransformFunctions(GstBaseTransformClass* klass) {
@@ -272,7 +293,7 @@ class TransformWrapper {
     GObjectClass* objClass = G_OBJECT_CLASS(klass);
     objClass->finalize = &deinit;
 
-    installProperties();
+    installProperties(objClass);
 
     objClass->get_property = getProperty;
     objClass->set_property = setProperty;

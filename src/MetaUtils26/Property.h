@@ -16,6 +16,7 @@
 #include "MetaUtils26/MiscTraits.h"
 
 #include <meta>
+#include <string_view>
 #include <type_traits>
 
 namespace MetaUtils26 {
@@ -27,23 +28,27 @@ struct Property {
 
 struct NullPropertyInfo {};
 
+template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
+struct TagBase {
+  using type = Property<name>;
+  static constexpr auto propertyInfo = PropertyInfo;
+};
+
 // Data members only
 template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
-struct GetterSetterTag {
-  using type = Property<name>;
+struct GetterSetterTag : TagBase<name, PropertyInfo> {
   static constexpr bool gettable = true;
   static constexpr bool settable = true;
 };
 
 // Data members and getters
 template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
-struct GetterTag {
-  using type = Property<name>;
+struct GetterTag : TagBase<name, PropertyInfo> {
   static constexpr bool gettable = true;
   static constexpr bool settable = false;
 };
 
-// Data members and setters
+// Setters (paired with getter which holds the PropertyInfd)
 template <FixedString name>
 struct SetterTag {
   using type = Property<name>;
@@ -52,8 +57,7 @@ struct SetterTag {
 };
 
 template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
-struct SetterOnlyTag {
-  using type = Property<name>;
+struct SetterOnlyTag : TagBase<name, PropertyInfo> {
   static constexpr bool gettable = false;
   static constexpr bool settable = true;
 };
@@ -133,10 +137,6 @@ template <IsPointerToAnnotatedDataMember T>
 using MemberObjectPointer = MetaUtils26::MetaValue<T::value>;
 
 template <IsPointerToAnnotatedDataMember T>
-using PropertyDataType =
-    MetaUtils26::DataMemberType<std::decay_t<decltype(MemberObjectPointer<T>::value)>>;
-
-template <IsPointerToAnnotatedDataMember T>
 auto GetPropValue(const auto* obj) {
   return obj->*T::value;
 }
@@ -167,5 +167,21 @@ void SetPropValue(auto* p, size_t i, T&& val) {
     SetPropValue<PropTypeInfo>(p, std::forward<T>(val));
   });
 }
+
+template <IsPointerToAnnotatedDataMember T>
+using PropertyDataType =
+    MetaUtils26::DataMemberType<std::decay_t<decltype(MemberObjectPointer<T>::value)>>;
+
+template <IsPointerToAnnotatedDataMember T>
+static constexpr auto PropertyName = static_cast<const char*>(decltype(T::annotation)::type::Name);
+
+template <IsPointerToAnnotatedDataMember T>
+static constexpr auto PropertyInfo = decltype(T::annotation)::propertyInfo;
+
+template <IsPointerToAnnotatedDataMember T>
+static constexpr auto IsGettable = decltype(T::annotation)::gettable;
+
+template <IsPointerToAnnotatedDataMember T>
+static constexpr auto IsSettable = decltype(T::annotation)::settable;
 
 }  // namespace MetaUtils26
