@@ -18,6 +18,7 @@
 
 #include <boost/mp11.hpp>
 #include <boost/mp11/algorithm.hpp>
+#include <boost/mp11/integral.hpp>
 #include <utility>
 
 namespace MetaUtils26 {
@@ -35,6 +36,17 @@ class TypeList {
 
   template <template <typename> class P>
   using AllOf = boost::mp11::mp_all_of<type, P>;
+
+  template <auto P>
+  using AllOfUsingPredicateReturningMetaBool =
+      boost::mp11::mp_all_of_q<type, CallableReturnType<P>>;
+
+  template <template <typename> class P>
+  using AnyOf = boost::mp11::mp_any_of<type, P>;
+
+  template <auto P>
+  using AnyOfUsingPredicateReturningMetaBool =
+      boost::mp11::mp_any_of_q<type, CallableReturnType<P>>;
 
   template <template <typename> class F>
   using Transform =
@@ -55,10 +67,13 @@ class TypeList {
   using TransformManyToCallableReturnType =
       TransformToCallableReturnType<F>::Join;
 
-  template <typename F>
+  template <template <typename> class P>
   using Filter =
-      boost::mp11::mp_rename<boost::mp11::mp_filter<F::template fn, type>,
-                             TypeList>;
+      boost::mp11::mp_rename<boost::mp11::mp_filter<P, type>, TypeList>;
+
+  template <auto P>
+  using FilterWithCallableReturningMetaBool = boost::mp11::mp_rename<
+      boost::mp11::mp_filter_q<CallableReturnType<P>, type>, TypeList>;
 
   template <typename F>
   static void DoForEach(F&& f) {
@@ -107,6 +122,11 @@ class TypeList {
 
 template <typename T>
 using AsTypeList = boost::mp11::mp_rename<T, TypeList>;
+
+// Return these in your predicates for FilterWithCallableReturningMetaBool,
+// AllOfUsingPredicateReturningMetaBool, AnyOfUsingPredicateReturningMetaBool
+static constexpr auto MetaTrue = boost::mp11::mp_true{};
+static constexpr auto MetaFalse = boost::mp11::mp_false{};
 
 // boost::mp11::mp_list is only for types
 // Lift values into types to work with values in mp_list
