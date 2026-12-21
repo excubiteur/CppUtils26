@@ -11,7 +11,8 @@
 
 using namespace GstUtils26;
 
-class ExampleTransformElement : public TransformBase<"plugin_template"> {
+class ExampleTransformElement
+    : public TransformBase<ExampleTransformElement, "plugin_template"> {
   // Property getter and setter will pick this up.
   [[= GetterSetter<"something", NumericPropDesc{"SomeNick", "SomeBlurb", 0, 100,
                                                 0}>]] int m_something;

@@ -25,17 +25,13 @@ using MetaUtils26::GetterSetter;
 using MetaUtils26::Setter;
 using MetaUtils26::SetterOnly;
 
-template <MetaUtils26::FixedString name>
+template <typename T, MetaUtils26::FixedString name>
 class TransformBase {
  private:
   GstBaseTransform* getParent() {
     struct U {
-      int member;
-    };
-
-    struct T {
       GstBaseTransform parent;
-      U content;
+      T content;
     };
 
     return reinterpret_cast<T*>(reinterpret_cast<char*>(this) -
@@ -45,12 +41,8 @@ class TransformBase {
 
   const GstBaseTransform* getParent() const {
     struct U {
-      int member;
-    };
-
-    struct T {
       GstBaseTransform parent;
-      U content;
+      T content;
     };
 
     return reinterpret_cast<const T*>(reinterpret_cast<const char*>(this) -
