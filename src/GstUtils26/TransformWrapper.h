@@ -85,6 +85,31 @@ class TransformWrapper {
                                         v);
   }
 
+  static void installProperties(GObjectClass* klass) {
+    struct OOO {};
+    PropList::DoForEachWithIndex(
+        [&]<typename I, typename PropInfoT>(I, PropInfoT) {
+          static constexpr auto index = I::value;
+          using PropInfo = PropInfoT::type;
+
+          using PropDataType = MetaUtils26::PropertyDataType<PropInfo>;
+          static constexpr auto name = MetaUtils26::PropertyName<PropInfo>;
+          static constexpr auto desc = MetaUtils26::PropertyInfo<PropInfo>;
+          static constexpr bool isGettable = MetaUtils26::IsGettable<PropInfo>;
+          static constexpr bool isSettable = MetaUtils26::IsSettable<PropInfo>;
+
+          static_assert(isGettable || isSettable);
+
+          static constexpr GParamFlags flags = static_cast<GParamFlags>(
+              (isGettable ? (isSettable ? G_PARAM_READWRITE : G_PARAM_READABLE)
+                          : G_PARAM_WRITABLE) |
+              GST_PARAM_CONTROLLABLE);
+
+          g_object_class_install_property(
+              klass, index + 1, paramSpec<PropDataType, desc>(name, flags));
+        });
+  }
+
   // transform_caps
   static GstCaps* wrap_transform_caps(GstBaseTransform* base,
                                       GstPadDirection direction, GstCaps* caps,
@@ -262,30 +287,6 @@ class TransformWrapper {
     requires ImplementsGenerateOutput<TransformType>
   {
     return getTransformPtr(base)->generate_output(outbuf);
-  }
-
-  static void installProperties(GObjectClass* klass) {
-    PropList::DoForEachWithIndex(
-        [&]<typename I, typename PropInfoT>(I, PropInfoT) {
-          static constexpr auto index = I::value;
-          using PropInfo = PropInfoT::type;
-
-          using PropDataType = MetaUtils26::PropertyDataType<PropInfo>;
-          static constexpr auto name = MetaUtils26::PropertyName<PropInfo>;
-          static constexpr auto desc = MetaUtils26::PropertyInfo<PropInfo>;
-          static constexpr bool isGettable = MetaUtils26::IsGettable<PropInfo>;
-          static constexpr bool isSettable = MetaUtils26::IsSettable<PropInfo>;
-
-          static_assert(isGettable || isSettable);
-
-          static constexpr GParamFlags flags = static_cast<GParamFlags>(
-              (isGettable ? (isSettable ? G_PARAM_READWRITE : G_PARAM_READABLE)
-                          : G_PARAM_WRITABLE) |
-              GST_PARAM_CONTROLLABLE);
-
-          g_object_class_install_property(
-              klass, index + 1, paramSpec<PropDataType, desc>(name, flags));
-        });
   }
 
   static void overrideBaseTransformFunctions(GstBaseTransformClass* klass) {

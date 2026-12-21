@@ -12,7 +12,7 @@
  */
 
 #include <MetaUtils26/FixedString.h>
-#include <gobject/gparamspecs.h>
+#include <glib-object.h>
 
 #include <cstddef>
 
@@ -96,27 +96,6 @@ GParamSpec*	g_param_spec_flags	 (const gchar	 *name,
                                           const gchar	 *blurb,
                                           GType		  flags_type,
                                           guint		  default_value,
-                                          GParamFlags	  flags);
-GParamSpec*	g_param_spec_float	 (const gchar	 *name,
-                                          const gchar	 *nick,
-                                          const gchar	 *blurb,
-                                          gfloat	  minimum,
-                                          gfloat	  maximum,
-                                          gfloat	  default_value,
-                                          GParamFlags	  flags);
-GOBJECT_AVAILABLE_IN_ALL
-GParamSpec*	g_param_spec_double	 (const gchar	 *name,
-                                          const gchar	 *nick,
-                                          const gchar	 *blurb,
-                                          gdouble	  minimum,
-                                          gdouble	  maximum,
-                                          gdouble	  default_value,
-                                          GParamFlags	  flags);
-GOBJECT_AVAILABLE_IN_ALL
-GParamSpec*	g_param_spec_string	 (const gchar	 *name,
-                                          const gchar	 *nick,
-                                          const gchar	 *blurb,
-                                          const gchar	 *default_value,
                                           GParamFlags	  flags);
 GOBJECT_AVAILABLE_IN_ALL
 GParamSpec*	g_param_spec_param	 (const gchar	 *name,
