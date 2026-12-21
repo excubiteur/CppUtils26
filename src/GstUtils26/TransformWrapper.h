@@ -57,23 +57,25 @@ class TransformWrapper {
     new (transform) T();
   }
 
+  static void (*parentFinalize)(GObject* object);
   static void deinit(GObject* object) {
+    if (parentFinalize) parentFinalize(object);
     Transform* self = reinterpret_cast<Transform*>(object);
     self->transform.~T();
   }
 
  public:
+  using TransformType = T;
+
   static GType getType() {
     // C++11 guarantees thread safety
     static GType g_define_type_id = g_type_register_static_simple(
         (gst_base_transform_get_type()),
-        g_intern_static_string("GstPluginTemplate"), sizeof(TransformClass),
+        g_intern_static_string(TransformType::Name), sizeof(TransformClass),
         (GClassInitFunc)(void (*)(void))&classInit, sizeof(Transform),
         (GInstanceInitFunc)(void (*)(void))init, (GTypeFlags)0);
     return g_define_type_id;
   }
-
-  using TransformType = T;
 
   static constexpr auto Name = TransformType::Name;
 
@@ -309,6 +311,7 @@ class TransformWrapper {
   static void overrideBaseTransformFunctions(GstBaseTransformClass* klass) {
     // Destructor
     GObjectClass* objClass = G_OBJECT_CLASS(klass);
+    parentFinalize = objClass->finalize;
     objClass->finalize = &deinit;
 
     installProperties(objClass);
