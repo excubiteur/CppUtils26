@@ -32,6 +32,23 @@ class TransformWrapper {
 
   static void classInit(GstBaseTransformClass* klass) {
     overrideBaseTransformFunctions(klass);
+
+    GstElementClass* element_class = GST_ELEMENT_CLASS(klass);
+
+    GstCaps* sink_caps = gst_caps_from_string(T::SinkCaps);
+    GstCaps* src_caps = gst_caps_from_string(T::SrcCaps);
+
+    GstPadTemplate* sink_template =
+        gst_pad_template_new("sink", GST_PAD_SINK, GST_PAD_ALWAYS, sink_caps);
+
+    GstPadTemplate* src_template =
+        gst_pad_template_new("src", GST_PAD_SRC, GST_PAD_ALWAYS, src_caps);
+
+    gst_element_class_add_pad_template(element_class, sink_template);
+    gst_element_class_add_pad_template(element_class, src_template);
+
+    gst_caps_unref(sink_caps);
+    gst_caps_unref(src_caps);
   }
 
   static void init(Transform* transforParent) {

@@ -12,7 +12,8 @@
 using namespace GstUtils26;
 
 class ExampleTransformElement
-    : public TransformBase<ExampleTransformElement, "plugin_template"> {
+    : public TransformBase<ExampleTransformElement, "plugin_template",
+                           "video/x-raw", "video/x-raw"> {
   // Property getter and setter will pick this up.
   [[= GetterSetter<"something", NumericPropDesc{"SomeNick", "SomeBlurb", 0, 100,
                                                 0}>]] int m_something;

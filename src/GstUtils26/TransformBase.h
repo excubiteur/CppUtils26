@@ -25,7 +25,9 @@ using MetaUtils26::GetterSetter;
 using MetaUtils26::Setter;
 using MetaUtils26::SetterOnly;
 
-template <typename T, MetaUtils26::FixedString name>
+template <typename T, MetaUtils26::FixedString name,
+          MetaUtils26::FixedString sink_caps = "ANY",
+          MetaUtils26::FixedString src_caps = "ANY">
 class TransformBase {
  private:
   GstBaseTransform* getParent() {
@@ -52,6 +54,8 @@ class TransformBase {
 
  public:
   static constexpr auto Name = name;
+  static constexpr auto SinkCaps = sink_caps;
+  static constexpr auto SrcCaps = src_caps;
 
   // ------------------------------------------------------------
   // Allocation
