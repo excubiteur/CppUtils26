@@ -13,6 +13,9 @@ using namespace GstUtils26;
 
 class ExampleTransformElement
     : public TransformBase<ExampleTransformElement, "plugin_template",
+                           TransformDesc{"Plugin", "Generic/Filter",
+                                         "FIXME:Generic Template Filter",
+                                         "AUTHOR_NAME AUTHOR_EMAIL"},
                            "video/x-raw", "video/x-raw"> {
   // Property getter and setter will pick this up.
   [[= GetterSetter<"something", NumericPropDesc{"SomeNick", "SomeBlurb", 0, 100,

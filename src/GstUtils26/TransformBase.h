@@ -24,7 +24,19 @@ using MetaUtils26::GetterSetter;
 using MetaUtils26::Setter;
 using MetaUtils26::SetterOnly;
 
-template <typename T, MetaUtils26::FixedString name,
+template <std::size_t N1, std::size_t N2, std::size_t N3, std::size_t N4>
+struct TransformDesc {
+  MetaUtils26::FixedString<N1> LongName;
+  MetaUtils26::FixedString<N2> Classification;
+  MetaUtils26::FixedString<N3> Description;
+  MetaUtils26::FixedString<N4> Author;
+};
+
+template <std::size_t N1, std::size_t N2, std::size_t N3, std::size_t N4>
+TransformDesc(const char (&)[N1], const char (&)[N2], const char (&)[N3],
+              const char (&)[N4]) -> TransformDesc<N1, N2, N3, N4>;
+
+template <typename T, MetaUtils26::FixedString name, auto desc,
           MetaUtils26::FixedString sink_caps = "ANY",
           MetaUtils26::FixedString src_caps = "ANY">
 class TransformBase {
@@ -45,6 +57,7 @@ class TransformBase {
 
  public:
   static constexpr auto Name = name;
+  static constexpr auto Desc = desc;
   static constexpr auto SinkCaps = sink_caps;
   static constexpr auto SrcCaps = src_caps;
 

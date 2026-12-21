@@ -64,6 +64,9 @@ class TransformWrapper {
  public:
   using TransformType = T;
 
+  static constexpr auto Name = TransformType::Name;
+  static constexpr auto Desc = TransformType::Desc;
+
   static GType getType() {
     // C++11 guarantees thread safety
     static GType g_define_type_id = g_type_register_static_simple(
@@ -74,8 +77,6 @@ class TransformWrapper {
         (GTypeFlags)0);
     return g_define_type_id;
   }
-
-  static constexpr auto Name = TransformType::Name;
 
   static T* getTransformPtr(GstBaseTransform* base) {
     return &reinterpret_cast<TransformContainer<T>*>(base)->transform;
@@ -103,7 +104,6 @@ class TransformWrapper {
   }
 
   static void installProperties(GObjectClass* klass) {
-    struct OOO {};
     PropList::DoForEachWithIndex(
         [&]<typename I, typename PropInfoT>(I, PropInfoT) {
           static constexpr auto index = I::value;
@@ -306,11 +306,18 @@ class TransformWrapper {
     return getTransformPtr(base)->generate_output(outbuf);
   }
 
+  static void setMetaData(GstElementClass* klass) {
+    gst_element_class_set_metadata(klass, Desc.LongName, Desc.Classification,
+                                   Desc.Description, Desc.Author);
+  }
+
   static void overrideBaseTransformFunctions(GstBaseTransformClass* klass) {
     // Destructor
     GObjectClass* objClass = G_OBJECT_CLASS(klass);
     parentFinalize = objClass->finalize;
     objClass->finalize = &deinit;
+
+    setMetaData((GstElementClass*)objClass);
 
     installProperties(objClass);
 
