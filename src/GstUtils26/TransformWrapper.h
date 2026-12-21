@@ -12,6 +12,7 @@
  */
 
 #include <GstUtils26/PropDesc.h>
+#include <GstUtils26/TransformCommon.h>
 #include <GstUtils26/TransformConcepts.h>
 #include <GstUtils26/Value.h>
 #include <MetaUtils26/Property.h>
@@ -23,11 +24,6 @@ template <typename T>
 class TransformWrapper {
   struct TransformClass {
     GstBaseTransformClass parent;
-  };
-
-  struct Transform {
-    GstBaseTransform parent;
-    T transform;
   };
 
   static void classInit(GstBaseTransformClass* klass) {
@@ -51,7 +47,7 @@ class TransformWrapper {
     gst_caps_unref(src_caps);
   }
 
-  static void init(Transform* transforParent) {
+  static void init(TransformContainer<T>* transforParent) {
     void* transform = &transforParent->transform;
     // Apply default constructor using placement new
     new (transform) T();
@@ -60,7 +56,8 @@ class TransformWrapper {
   static void (*parentFinalize)(GObject* object);
   static void deinit(GObject* object) {
     if (parentFinalize) parentFinalize(object);
-    Transform* self = reinterpret_cast<Transform*>(object);
+    TransformContainer<T>* self =
+        reinterpret_cast<TransformContainer<T>*>(object);
     self->transform.~T();
   }
 
@@ -72,19 +69,20 @@ class TransformWrapper {
     static GType g_define_type_id = g_type_register_static_simple(
         (gst_base_transform_get_type()),
         g_intern_static_string(TransformType::Name), sizeof(TransformClass),
-        (GClassInitFunc)(void (*)(void))&classInit, sizeof(Transform),
-        (GInstanceInitFunc)(void (*)(void))init, (GTypeFlags)0);
+        (GClassInitFunc)(void (*)(void))&classInit,
+        sizeof(TransformContainer<T>), (GInstanceInitFunc)(void (*)(void))init,
+        (GTypeFlags)0);
     return g_define_type_id;
   }
 
   static constexpr auto Name = TransformType::Name;
 
   static T* getTransformPtr(GstBaseTransform* base) {
-    return &reinterpret_cast<Transform*>(base)->transform;
+    return &reinterpret_cast<TransformContainer<T>*>(base)->transform;
   }
 
   static T* getTransformPtr(GObject* base) {
-    return &reinterpret_cast<Transform*>(base)->transform;
+    return &reinterpret_cast<TransformContainer<T>*>(base)->transform;
   }
 
   using PropList =

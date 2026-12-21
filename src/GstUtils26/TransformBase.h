@@ -11,12 +11,11 @@
  * See https://unlicense.org/ for the full license text.
  */
 
+#include <GstUtils26/TransformCommon.h>
 #include <MetaUtils26/FixedString.h>
 #include <MetaUtils26/Property.h>
-#include <gst/base/gstbasetransform.h>
 
 #include <cstddef>
-#include <utility>
 
 namespace GstUtils26 {
 
@@ -31,25 +30,17 @@ template <typename T, MetaUtils26::FixedString name,
 class TransformBase {
  private:
   GstBaseTransform* getParent() {
-    struct U {
-      GstBaseTransform parent;
-      T content;
-    };
-
-    return reinterpret_cast<T*>(reinterpret_cast<char*>(this) -
-                                offsetof(T, content))
-        ->parent;
+    return &reinterpret_cast<TransformContainer<T>*>(
+                reinterpret_cast<char*>(this) -
+                offsetof(TransformContainer<T>, transform))
+                ->parent;
   }
 
   const GstBaseTransform* getParent() const {
-    struct U {
-      GstBaseTransform parent;
-      T content;
-    };
-
-    return reinterpret_cast<const T*>(reinterpret_cast<const char*>(this) -
-                                      offsetof(T, content))
-        ->parent;
+    return &reinterpret_cast<const TransformContainer<T>*>(
+                reinterpret_cast<const char*>(this) -
+                offsetof(TransformContainer<T>, transform))
+                ->parent;
   }
 
  public:
