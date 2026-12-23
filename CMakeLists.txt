@@ -36,9 +36,11 @@ find_package(magic_enum REQUIRED)
 
 find_package(mp-units REQUIRED)
 
+find_package(live555 REQUIRED)
+
 find_package(CUDAToolkit REQUIRED)
 
-add_executable(NPPDistanceTransform src/NPPDistanceTransform.cpp)
+add_executable(NPPDistanceTransform src/Examples/NPPDistanceTransform.cpp)
 
 target_link_libraries(NPPDistanceTransform PRIVATE 
     boost::boost  
@@ -58,19 +60,19 @@ target_link_libraries(NPPDistanceTransform PRIVATE
     magic_enum::magic_enum)
 
 target_include_directories(NPPDistanceTransform PRIVATE
-    src    
+    src/Reuse/include    
 )
 
-add_executable(ExpectedTuple src/ExpectedTuple.cpp)
+add_executable(ExpectedTuple src/Examples/ExpectedTuple.cpp)
 
 target_include_directories(ExpectedTuple PRIVATE
-    src    
+    src/Reuse/include    
 )
 
-add_executable(OptionalTuple src/OptionalTuple.cpp)
+add_executable(OptionalTuple src/Examples/OptionalTuple.cpp)
 
 target_include_directories(OptionalTuple PRIVATE
-    src    
+    src/Reuse/include    
 )
 
 find_package(PkgConfig REQUIRED)
@@ -82,11 +84,11 @@ pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET
 )
 
 add_library(GstPluginExample MODULE
-    src/GstPluginExample.cpp
+    src/Examples/GstPluginExample.cpp
 )
 
 target_include_directories(GstPluginExample PRIVATE
-    src    
+    src/Reuse/include    
 )
 
 target_link_libraries(GstPluginExample
@@ -110,17 +112,24 @@ install(TARGETS GstPluginExample
     LIBRARY DESTINATION lib/gstreamer-1.0
 )
 
-add_executable(Experiment
-    src/Experiment.cpp
+add_executable(Property
+    src/Examples/Property.cpp
 )
 
-target_include_directories(Experiment PRIVATE
-    src    
+target_include_directories(Property PRIVATE
+    src/Reuse/include    
 )
 
-target_link_libraries(Experiment
+target_link_libraries(Property
     PRIVATE PkgConfig::GSTREAMER         boost::boost  
 )
 
+add_executable(live555Async26 src/ToDo/live555Async26.cpp)
+target_link_libraries(live555Async26 PRIVATE  live555::live555)
 
+add_executable(Experiment2 src/ToDo/Experiment2.cpp)
+target_link_libraries(Experiment2 PRIVATE  boost::boost)
 
+add_executable(SafeArrayExample src/Examples/SafeArrayExample.cpp)
+target_link_libraries(SafeArrayExample boost::boost  )
+target_include_directories(SafeArrayExample PRIVATE src/Reuse/include    )
