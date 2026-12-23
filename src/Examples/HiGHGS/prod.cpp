@@ -26,6 +26,8 @@ void model(const auto& data) {
   assert(a[*index] == 140);
   ++index;
   assert(index == P.end());
+
+  static_assert(!requires { a[1]; });
 }
 
 int main() {
