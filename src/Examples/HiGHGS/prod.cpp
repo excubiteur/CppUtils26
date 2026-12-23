@@ -3,6 +3,7 @@
 #include <SafeArray26/Abstract.h>
 #include <SafeArray26/Initialize.h>
 
+namespace Model {
 using namespace SafeArray26;
 
 using P = AbstractIndexBaseSet<"P">;
@@ -10,14 +11,26 @@ using P = AbstractIndexBaseSet<"P">;
 using a = AbstractSafeArray<"a", double, P>;
 using c = AbstractSafeArray<"c", double, P>;
 using u = AbstractSafeArray<"d", double, P>;
+}  // namespace Model
 
 void model(const auto& data) {
-  const auto& a_arr = data.template get<a>();
-  const auto& c_arr = data.template get<c>();
-  const auto& u_arr = data.template get<u>();
+  const auto& P = data.template get<Model::P>();
+
+  const auto& a = data.template get<Model::a>();
+  const auto& c = data.template get<Model::c>();
+  const auto& u = data.template get<Model::u>();
+
+  auto index = P.begin();
+  assert(a[*index] == 200);
+  ++index;
+  assert(a[*index] == 140);
+  ++index;
+  assert(index == P.end());
 }
 
 int main() {
+  using namespace Model;
+
   auto data = Data<>{}.init<P, a, c, u>(
       {{"bands", 200, 25, 6000}, {"coils", 140, 30, 4000}});
 
