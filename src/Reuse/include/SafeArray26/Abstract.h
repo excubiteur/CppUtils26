@@ -131,13 +131,16 @@ class AbstractIndexSubset : public AbstractIndexSet<UniqueName> {
   boost::dynamic_bitset<> m_supersetMembers;
 };
 
-template <typename T, typename... AbstractIndexSets>
+template <MetaUtils26::FixedString UniqueName,
+          typename T,
+          typename... AbstractIndexSets>
 class AbstractSafeArray {
   static_assert(sizeof...(AbstractIndexSets) > 0,
                 "An AbstractSafeArray needs at least one index set");
 
  public:
   using value_type = T;
+  static constexpr auto name = UniqueName;
 
   explicit AbstractSafeArray(const AbstractIndexSets&... sets)
       : m_setAddresses{static_cast<const void*>(&sets)...},
@@ -147,20 +150,26 @@ class AbstractSafeArray {
   T& operator[](typename AbstractIndexSets::IndexType... indexes) {
     return m_items[linearIndex(indexes...)];
   }
+
   const T& operator[](typename AbstractIndexSets::IndexType... indexes) const {
     return m_items[linearIndex(indexes...)];
   }
 
-  std::size_t size() const noexcept { return m_items.size(); }
+  std::size_t size() const noexcept {
+    return m_items.size();
+  }
 
  private:
   static std::size_t arraySize(const std::vector<std::size_t>& dims) {
     std::size_t result = 1;
+
     for (auto d : dims) {
       if (d != 0 && result > static_cast<std::size_t>(-1) / d)
         throw std::length_error("AbstractSafeArray is too large");
+
       result *= d;
     }
+
     return result;
   }
 
@@ -168,15 +177,20 @@ class AbstractSafeArray {
       typename AbstractIndexSets::IndexType... indexes) const {
     const void* indexSets[] = {indexes.set()...};
     const std::size_t positions[] = {indexes.position()...};
+
     std::size_t result = 0;
+
     for (std::size_t i = 0; i < sizeof...(AbstractIndexSets); ++i) {
       if (indexSets[i] != m_setAddresses[i])
         throw std::invalid_argument(
             "Array index belongs to a different index set");
+
       if (positions[i] >= m_dimensions[i])
         throw std::out_of_range("Array index is out of range");
+
       result = result * m_dimensions[i] + positions[i];
     }
+
     return result;
   }
 

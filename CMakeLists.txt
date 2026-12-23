@@ -133,3 +133,7 @@ target_link_libraries(Experiment2 PRIVATE  boost::boost)
 add_executable(SafeArrayExample src/Examples/SafeArrayExample.cpp)
 target_link_libraries(SafeArrayExample boost::boost  )
 target_include_directories(SafeArrayExample PRIVATE src/Reuse/include    )
+
+add_executable(HiGHGS_prod src/Examples/HiGHGS/prod.cpp)
+target_link_libraries(HiGHGS_prod boost::boost  )
+target_include_directories(HiGHGS_prod PRIVATE src/Reuse/include    )
