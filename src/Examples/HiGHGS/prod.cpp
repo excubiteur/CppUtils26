@@ -227,11 +227,11 @@ using u = AbstractSafeArray<"d", double, P>;
 void model(const auto& data) {
   using namespace SafeArray26;
 
-  const auto& P = data.template get<Model::P>();
+  const auto& P = GetModelData<Model::P>(data);
 
-  const auto& a = data.template get<Model::a>();
-  const auto& c = data.template get<Model::c>();
-  const auto& u = data.template get<Model::u>();
+  const auto& a = GetModelData<Model::a>(data);
+  const auto& c = GetModelData<Model::c>(data);
+  const auto& u = GetModelData<Model::u>(data);
 
   auto index = P.begin();
   assert(a[*index] == 200);

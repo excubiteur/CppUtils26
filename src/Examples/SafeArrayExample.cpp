@@ -33,7 +33,10 @@ struct Products : AbstractIndexBaseSet<"Products"> {
 int main() {
   Products products{4};
 
-  using ProductionPlan = IndexedLinearVar<"production", double, Products>;
+  using Model = LinearModel<"ThisModel">;
+
+  using ProductionPlan =
+      IndexedLinearVar<Model, "production", double, Products>;
   ProductionPlan production{products};
 
   auto index_it = products.begin();

@@ -1,17 +1,26 @@
 #pragma once
 #include <MetaUtils26/FixedString.h>
 
-#include <array>
-#include <concepts>
-#include <cstddef>
-#include <limits>
 #include <stdexcept>
-#include <tuple>
-#include <type_traits>
-#include <utility>
 #include <vector>
 
 namespace SafeArray26 {
+
+class IndexedLinearVarBase {
+ public:
+  size_t
+      m_firstIndexInModel;  // The index of the first var as seem by SCIP/HiGHGS
+};
+
+// Lays out the IndexedLinearVars to give them indices in
+// the SCIP/HiGHGS model
+template <MetaUtils26::FixedString UniqueName>
+class LinearModel {
+ public:
+ private:
+  std::vector<IndexedLinearVarBase*> m_indexedVariables;
+};
+
 namespace detail {
 template <class T>
 concept Arithmetic = std::is_arithmetic_v<std::remove_cvref_t<T>>;
@@ -32,9 +41,9 @@ template <class Index, class Set>
 // entries. A LinearVar is a (variable, index tuple, scalar coefficient)
 // term; an Expression is a sum of such terms. Assignment accumulates
 // terms by index.
-template <MetaUtils26::FixedString UniqueName, typename CoefficientType,
-          typename... IndexSets>
-class IndexedLinearVar {
+template <typename Model, MetaUtils26::FixedString UniqueName,
+          typename CoefficientType, typename... IndexSets>
+class IndexedLinearVar : public IndexedLinearVarBase {
   static_assert(sizeof...(IndexSets) > 0,
                 "IndexedLinearVar needs at least one index set.");
   static_assert(std::is_arithmetic_v<CoefficientType>,

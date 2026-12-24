@@ -58,8 +58,7 @@ template <MetaUtils26::FixedString Name>
 struct is_base_set<AbstractIndexBaseSet<Name>> : std::true_type {};
 
 template <class T>
-inline constexpr bool is_base_set_v =
-    is_base_set<remove_cvref_t<T>>::value;
+inline constexpr bool is_base_set_v = is_base_set<remove_cvref_t<T>>::value;
 
 template <class T>
 struct safe_array_traits;
@@ -91,8 +90,8 @@ inline constexpr bool is_array_over_set_v = [] {
     if constexpr (traits::dimensions != 1) {
       return false;
     } else {
-      return std::same_as<
-          std::tuple_element_t<0, typename traits::index_sets>, Set>;
+      return std::same_as<std::tuple_element_t<0, typename traits::index_sets>,
+                          Set>;
     }
   }
 }();
@@ -102,9 +101,8 @@ struct are_unique : std::true_type {};
 
 template <class T, class... Rest>
 struct are_unique<T, Rest...>
-    : std::bool_constant<
-          ((!std::same_as<T, Rest>) && ...) &&
-          are_unique<Rest...>::value> {};
+    : std::bool_constant<((!std::same_as<T, Rest>) && ...) &&
+                         are_unique<Rest...>::value> {};
 
 template <class... Ts>
 inline constexpr bool are_unique_v = are_unique<Ts...>::value;
@@ -133,8 +131,7 @@ struct initialized_block {
     static_assert((std::same_as<Array, Arrays> || ...),
                   "The requested array is not in this initialization block");
     static_assert(
-        (std::size_t{0} + ... +
-         (std::same_as<Array, Arrays> ? 1u : 0u)) == 1,
+        (std::size_t{0} + ... + (std::same_as<Array, Arrays> ? 1u : 0u)) == 1,
         "An array type must occur only once in an initialization block");
     return std::get<Array>(arrays);
   }
@@ -144,8 +141,7 @@ struct initialized_block {
     static_assert((std::same_as<Array, Arrays> || ...),
                   "The requested array is not in this initialization block");
     static_assert(
-        (std::size_t{0} + ... +
-         (std::same_as<Array, Arrays> ? 1u : 0u)) == 1,
+        (std::size_t{0} + ... + (std::same_as<Array, Arrays> ? 1u : 0u)) == 1,
         "An array type must occur only once in an initialization block");
     return std::get<Array>(arrays);
   }
@@ -171,8 +167,7 @@ struct initialized_block {
  private:
   template <std::size_t... I>
   auto make_arrays(std::index_sequence<I...>) {
-    return std::tuple<Arrays...>{
-        (static_cast<void>(I), Arrays{index_set})...};
+    return std::tuple<Arrays...>{(static_cast<void>(I), Arrays{index_set})...};
   }
 
   template <class Row, std::size_t... I>
@@ -245,8 +240,7 @@ struct block_has_type
 
 template <class T, class... Blocks>
 inline constexpr std::size_t matching_type_count_v =
-    (std::size_t{0} + ... +
-     (block_has_type<T, Blocks>::value ? 1u : 0u));
+    (std::size_t{0} + ... + (block_has_type<T, Blocks>::value ? 1u : 0u));
 
 template <class T, std::size_t I, class... Blocks>
 consteval std::size_t type_block_index_impl() {
@@ -292,23 +286,20 @@ class Data {
   Data(Data&&) noexcept = default;
   Data& operator=(Data&&) noexcept = default;
 
-  explicit Data(std::tuple<Blocks...> blocks)
-      : m_blocks(std::move(blocks)) {}
+  explicit Data(std::tuple<Blocks...> blocks) : m_blocks(std::move(blocks)) {}
 
   // Each row contains a string key followed by one value for each array.
   // The array value types are obtained from the AbstractSafeArray types, so
   // callers can use ordinary nested braced initializers without make_row().
   template <class Set, class... Arrays>
-    requires detail::is_base_set_v<Set> &&
-             (sizeof...(Arrays) > 0) &&
+    requires detail::is_base_set_v<Set> && (sizeof...(Arrays) > 0) &&
              (detail::is_array_over_set_v<Arrays, Set> && ...) &&
              detail::are_unique_v<Arrays...> &&
              (detail::matching_type_count_v<Set, Blocks...> == 0)
   [[nodiscard]] auto init(
       std::initializer_list<
-          std::tuple<
-              std::string,
-              typename detail::safe_array_traits<Arrays>::value_type...>>
+          std::tuple<std::string,
+                     typename detail::safe_array_traits<Arrays>::value_type...>>
           input) const {
     using Row =
         std::tuple<std::string,
@@ -362,9 +353,9 @@ class Data {
     constexpr auto i = detail::type_block_index_v<Set, Blocks...>;
     const auto& keys = std::get<i>(m_blocks).keys;
 
-    return std::any_of(
-        keys.begin(), keys.end(),
-        [&](const auto& stored_key) { return stored_key == key; });
+    return std::any_of(keys.begin(), keys.end(), [&](const auto& stored_key) {
+      return stored_key == key;
+    });
   }
 
   template <class Set>
@@ -426,5 +417,10 @@ class Data {
 
   std::tuple<Blocks...> m_blocks;
 };
+
+template <typename T>
+const auto& GetModelData(const auto& data) {
+  return data.template get<T>();
+}
 
 }  // namespace SafeArray26
