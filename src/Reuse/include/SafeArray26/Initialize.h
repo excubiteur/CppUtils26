@@ -255,22 +255,6 @@ struct stored_var {
   }
 };
 
-template <class Block, class Model>
-struct column_count {
-  static std::size_t of(const Block&) { return 0; }
-};
-
-template <class Var, class Model>
-struct column_count<stored_var<Var>, Model> {
-  static std::size_t of(const stored_var<Var>& block) {
-    if constexpr (std::same_as<typename Var::model_type, Model>) {
-      return block.object->size();
-    } else {
-      return 0;
-    }
-  }
-};
-
 // -----------------------------------------------------------------------------
 // Compile-time lookup of a block by one of its concrete types
 // -----------------------------------------------------------------------------
@@ -361,35 +345,22 @@ class Data {
     return init_rows<Set, Arrays...>(std::move(rows));
   }
 
-  // Add a decision variable over index sets already in this Data. It takes the
-  // next free columns of its model, in declaration order.
+  // Add a decision variable over index sets already in this Data. Its columns
+  // are created in the solver, which must outlive the returned Data.
   template <class Var>
     requires detail::is_indexed_var<Var>::value &&
              (detail::matching_type_count_v<Var, Blocks...> == 0)
-  [[nodiscard]] auto declare() const {
-    auto object =
-        make_var<Var>(static_cast<typename Var::index_sets_type*>(nullptr));
-    object->m_firstIndexInModel = columns<typename Var::model_type>();
+  [[nodiscard]] auto declare(SolverColumns& solver) const {
+    auto object = make_var<Var>(
+        solver, static_cast<typename Var::index_sets_type*>(nullptr));
 
     using Stored = detail::stored_var<Var>;
-    return Data<Blocks..., Stored>{std::tuple_cat(
-        m_blocks, std::tuple<Stored>{Stored{std::move(object)}})};
+    return Data<Blocks..., Stored>{
+        std::tuple_cat(m_blocks, std::tuple<Stored>{Stored{std::move(object)}})};
   }
 
-  // Number of solver columns used by a model's variables.
-  template <class Model>
-  [[nodiscard]] std::size_t columns() const {
-    return std::apply(
-        [](const auto&... block) {
-          return (std::size_t{0} + ... +
-                  detail::column_count<std::remove_cvref_t<decltype(block)>,
-                                       Model>::of(block));
-        },
-        m_blocks);
-  }
-
-  // Retrieve an index set, safe array or variable directly by its concrete
-  // type. The type must occur in exactly one initialized block.
+  // Retrieve an index set, safe array or variable directly by its concrete type.
+  // The type must occur in exactly one initialized block.
   template <class T>
     requires(detail::matching_type_count_v<T, Blocks...> == 1)
   [[nodiscard]] const T& get() const {
@@ -465,8 +436,9 @@ class Data {
 
  private:
   template <class Var, class... Sets>
-  [[nodiscard]] auto make_var(std::tuple<const Sets*...>*) const {
-    return std::make_shared<Var>(get<Sets>()...);
+  [[nodiscard]] auto make_var(SolverColumns& solver,
+                              std::tuple<const Sets*...>*) const {
+    return std::make_shared<Var>(solver, get<Sets>()...);
   }
 
   template <class Set, class... Arrays, class Key, class... Values>

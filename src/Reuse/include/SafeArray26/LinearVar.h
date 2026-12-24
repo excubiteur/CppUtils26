@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Abstract.h"
+#include "SolverColumns.h"
 
 namespace SafeArray26 {
 
@@ -22,14 +23,12 @@ class IndexedLinearVarBase {
     return m_firstIndexInModel;
   }
 
- private:
-  template <class...>
-  friend class Data;
+ protected:
+  SolverColumns* m_solver = nullptr;
   std::size_t m_firstIndexInModel = 0;
 };
 
-// Tag naming the model a variable belongs to. The column layout itself lives in
-// Data, so that Data stays a persistent value.
+// Tag naming the model a variable belongs to. The solver owns the column layout.
 template <MetaUtils26::FixedString UniqueName>
 struct LinearModel {};
 
@@ -49,10 +48,9 @@ template <class Index, class Set>
 }
 }  // namespace detail
 
-// Indexed decision-variable storage plus symbolic references to its
-// entries. A LinearVar is a (variable, index tuple, scalar coefficient)
-// term; an Expression is a sum of such terms. Assignment accumulates
-// terms by index.
+// Typed view of a block of solver columns. A LinearVar is a (variable, index
+// tuple, scalar coefficient) term; assigning an expression writes its
+// coefficients into the solver's objective.
 template <typename Model, MetaUtils26::FixedString UniqueName,
           typename CoefficientType, typename... IndexSets>
 class IndexedLinearVar : public IndexedLinearVarBase {
@@ -83,7 +81,8 @@ class IndexedLinearVar : public IndexedLinearVarBase {
 
     // Solver column of this term.
     [[nodiscard]] std::size_t column() const {
-      return m_owner->firstIndexInModel() + m_owner->linear_position(m_indices);
+      return m_owner->firstIndexInModel() +
+             m_owner->linear_position(m_indices);
     }
 
     template <detail::Arithmetic Scalar>
@@ -125,10 +124,13 @@ class IndexedLinearVar : public IndexedLinearVarBase {
     CoefficientType m_coefficient;
   };
 
-  explicit IndexedLinearVar(const IndexSets&... sets)
+  explicit IndexedLinearVar(SolverColumns& solver, const IndexSets&... sets)
       : m_sets{std::addressof(sets)...},
         m_cardinalities{static_cast<std::size_t>(sets.cardinality())...},
-        m_coefficients(total_size(m_cardinalities), CoefficientType{}) {}
+        m_size(total_size(m_cardinalities)) {
+    m_solver = &solver;
+    m_firstIndexInModel = solver.addColumns(m_size);
+  }
 
   // Multi-argument operator[] is supported since C++23; e.g. x[i, j].
   template <class... Indices>
@@ -140,16 +142,22 @@ class IndexedLinearVar : public IndexedLinearVarBase {
     return LinearVar{this, index_tuple_type{std::forward<Indices>(indices)...}};
   }
 
+  // Replaces this variable's objective coefficients; repeated indices add up.
   IndexedLinearVar& operator=(const LinearExpression& expression) {
-    std::vector<CoefficientType> replacement(m_coefficients.size(),
-                                             CoefficientType{});
+    // Check every term first, so a bad one leaves the solver untouched.
     for (const auto& term : expression) {
       if (term.m_owner != this)
         throw std::invalid_argument(
             "Expression contains a term from another IndexedLinearVar.");
-      replacement.at(linear_position(term.m_indices)) += term.m_coefficient;
+      (void)linear_position(term.m_indices);
     }
-    m_coefficients = std::move(replacement);
+    for (std::size_t p = 0; p < m_size; ++p)
+      m_solver->setCost(m_firstIndexInModel + p, 0.0);
+    for (const auto& term : expression) {
+      const auto column = term.column();
+      m_solver->setCost(column, m_solver->cost(column) +
+                                    static_cast<double>(term.m_coefficient));
+    }
     return *this;
   }
 
@@ -163,8 +171,8 @@ class IndexedLinearVar : public IndexedLinearVarBase {
                            typename IndexSets::IndexType> &&
               ...))
   [[nodiscard]] CoefficientType value(Indices&&... indices) const {
-    return m_coefficients.at(
-        linear_position(index_tuple_type{std::forward<Indices>(indices)...}));
+    return static_cast<CoefficientType>(
+        m_solver->cost(column(std::forward<Indices>(indices)...)));
   }
 
   // Solver column of x[i, ...].
@@ -177,13 +185,7 @@ class IndexedLinearVar : public IndexedLinearVarBase {
     return (*this)[std::forward<Indices>(indices)...].column();
   }
 
-  [[nodiscard]] const std::vector<CoefficientType>& coefficients()
-      const noexcept {
-    return m_coefficients;
-  }
-  [[nodiscard]] std::size_t size() const noexcept {
-    return m_coefficients.size();
-  }
+  [[nodiscard]] std::size_t size() const noexcept { return m_size; }
 
  private:
   static std::size_t total_size(
@@ -223,7 +225,7 @@ class IndexedLinearVar : public IndexedLinearVarBase {
 
   index_sets_type m_sets;
   std::array<std::size_t, dimensions> m_cardinalities;
-  std::vector<CoefficientType> m_coefficients;
+  std::size_t m_size;
 };
 
 }  // namespace SafeArray26

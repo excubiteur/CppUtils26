@@ -211,33 +211,35 @@ This is a WIP.
 Watch this space
 
 */
-#include <SafeArray26/Abbreviated.h>
+#include <SafeArray26/Abstract.h>
+#include <SafeArray26/HighsColumns.h>
+#include <SafeArray26/Initialize.h>
+#include <SafeArray26/LinearVar.h>
 
-namespace Prod {
-using namespace SafeArray26::Abbreviated;
+namespace Model {
+using namespace SafeArray26;
 
-using prod = Model<"prod">;
+using P = AbstractIndexBaseSet<"P">;
 
-using P = Set<"P">;
+using a = AbstractSafeArray<"a", double, P>;
+using c = AbstractSafeArray<"c", double, P>;
+using u = AbstractSafeArray<"u", double, P>;
 
-using a = Param<"a", double, P>;
-using c = Param<"c", double, P>;
-using u = Param<"u", double, P>;
+using prod = LinearModel<"prod">;
+using X = IndexedLinearVar<prod, "X", double, P>;
 
-using X = Var<prod, "X", double, P>;
+}  // namespace Model
 
-}  // namespace Prod
-
-void model(const auto& data) {
+void model(auto& data) {
   using namespace SafeArray26;
 
-  const auto& P = GetModelData<Prod::P>(data);
+  const auto& P = GetModelData<Model::P>(data);
 
-  const auto& a = GetModelData<Prod::a>(data);
-  const auto& c = GetModelData<Prod::c>(data);
-  const auto& u = GetModelData<Prod::u>(data);
+  const auto& a = GetModelData<Model::a>(data);
+  const auto& c = GetModelData<Model::c>(data);
+  const auto& u = GetModelData<Model::u>(data);
 
-  const auto& X = GetModelData<Prod::X>(data);
+  auto& X = data.template get<Model::X>();
 
   auto index = P.begin();
   assert(a[*index] == 200);
@@ -252,22 +254,23 @@ void model(const auto& data) {
 
   auto values = a | Transform([](double x) { return x * 2.0; });
 
-  std::size_t expected = 0;
-  for (const auto& i : P) {
-    assert(X.column(i) == expected);
-    assert((2 * X[i]).column() == expected);
-    ++expected;
-  }
-  assert(data.template columns<Prod::prod>() == 2);
+  // maximize Total_Profit: sum {j in P} c[j] * X[j]
+  auto first = P.begin();
+  const auto bands = *first;
+  const auto coils = *++first;
+  X = c[bands] * X[bands] + c[coils] * X[coils];
+  assert(X.value(bands) == 25);
+  assert(X.value(coils) == 30);
 }
 
 int main() {
-  using namespace Prod;
+  using namespace Model;
 
-  auto data = SafeArray26::Data<>{}
+  HighsColumns solver;
+  auto data = Data<>{}
                   .init<P, a, c, u>(
                       {{"bands", 200, 25, 6000}, {"coils", 140, 30, 4000}})
-                  .declare<X>();
+                  .declare<X>(solver);
 
   model(data);
 }
