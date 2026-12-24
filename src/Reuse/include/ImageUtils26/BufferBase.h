@@ -78,6 +78,9 @@ class StridedImageInfoBufferBase : public MultiRowBase<DataTypeT, HeightT> {
   {
     return StrideInBytesT;
   }
+
+  static constexpr std::size_t bufferSizeInBytes =
+      static_cast<std::size_t>(StrideInBytesT.value) * HeightT.value;
 };
 
 }  // namespace ImageUtils26

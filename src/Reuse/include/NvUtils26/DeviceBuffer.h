@@ -12,11 +12,14 @@
 
 #pragma once
 
+#include <NvUtils26/Error.h>
 #include <cuda_runtime.h>
 
 #include <expected>
 #include <format>
 #include <optional>
+#include <span>
+#include <utility>
 
 namespace NvUtils26 {
 
@@ -30,18 +33,19 @@ class DeviceBuffer {
   DeviceBuffer(const DeviceBuffer&) = delete;
   DeviceBuffer& operator=(const DeviceBuffer&) = delete;
 
-  DeviceBuffer(DeviceBuffer&& other) noexcept {
-    this->cleanup();
-    this->m_memory = other.m_memory;
-    other.m_memory = nullptr;
-    this->m_deallocationStream = other.m_deallocationStream;
-  }
+  DeviceBuffer(DeviceBuffer&& other) noexcept
+      : m_memory(std::exchange(other.m_memory, nullptr)),
+        m_deallocationStream(other.m_deallocationStream),
+        m_state(std::move(other.m_state)) {}
 
   DeviceBuffer& operator=(DeviceBuffer&& other) noexcept {
-    this->cleanup();
-    this->m_memory = other.m_memory;
-    other.m_memory = nullptr;
-    this->m_deallocationStream = other.m_deallocationStream;
+    if (this != &other) {
+      cleanup();
+      m_memory = std::exchange(other.m_memory, nullptr);
+      m_deallocationStream = other.m_deallocationStream;
+      m_state = std::move(other.m_state);
+    }
+    return *this;
   }
 
   void allocate(std::optional<cudaStream_t> allocationStream, size_t size) {
@@ -53,45 +57,34 @@ class DeviceBuffer {
 
   ~DeviceBuffer() { cleanup(); }
 
+  // With a stream, the copy is asynchronous: synchronize before reading.
   template <typename HostBufferType>
-  std::expected<HostBufferType, std::string> toHost(
+  std::expected<HostBufferType, std::string> copyToHost(
       std::span<typename HostBufferType::DataType> memory,
       std::optional<cudaStream_t> stream = std::nullopt) const {
-    using DataType = HostBufferType::DataType;
-    constexpr auto requiredSize = HostBufferType::bufferSizeInBytes;
+    constexpr std::size_t requiredSize = HostBufferType::bufferSizeInBytes;
 
-    return state()
-        .transform_error([](const std::string& msg) {
-          return std::format(
-              "DeviceBuffer::toHost - operation cannot be performed because "
-              "source device buffer is in error state from a previous "
-              "operation: {}",
-              msg);
-        })
-        .and_then([memory] {
-          auto actualSize = memory.size_bytes();
+    if (!m_state)
+      return std::unexpected{std::format(
+          "DeviceBuffer::copyToHost: source buffer is in error state: {}",
+          m_state.error())};
 
-          if (requiredSize <= actualSize) return;
+    if (memory.size_bytes() < requiredSize)
+      return std::unexpected{std::format(
+          "DeviceBuffer::copyToHost: destination ({} bytes) is smaller than "
+          "source ({} bytes)",
+          memory.size_bytes(), requiredSize)};
 
-          return std::unexpected{
-              std::format("DeviceBuffer::toHost: destination buffer is smaller "
-                          "({} bytes) than source buffer ({} bytes)",
-                          actualSize, requiredSize)};
-        })
-        .and_then([this, memory, stream] {
-          if (stream)
-            return checkResult(
-                cudaMemcpyAsync(static_cast<void*>(memory.data()), m_memory,
-                                requiredSize, cudaMemcpyDeviceToHost, *stream));
-          else
-            return checkResult(cudaMemcpy(static_cast<void*>(memory.data()),
-                                          m_memory, requiredSize,
-                                          cudaMemcpyDeviceToHost));
-        })
-        .tranform_error([](const std::string& msg) {
-          return std::format("DeviceBuffer::toHost error during copy: {}", msg);
-        })
-        .transform([memory] { return HostBufferType{memory}; });
+    auto copied = checkResult(
+        stream ? cudaMemcpyAsync(memory.data(), m_memory, requiredSize,
+                                 cudaMemcpyDeviceToHost, *stream)
+               : cudaMemcpy(memory.data(), m_memory, requiredSize,
+                            cudaMemcpyDeviceToHost));
+    if (!copied)
+      return std::unexpected{std::format(
+          "DeviceBuffer::copyToHost: copy failed: {}", copied.error())};
+
+    return HostBufferType{memory};
   }
 
   std::expected<void, std::string> state() const { return m_state; }
@@ -106,6 +99,7 @@ class DeviceBuffer {
   void* m_memory{};
 
   void cleanup() {
+    if (!m_memory) return;
     if (m_deallocationStream)
       Allocator().deallocate(m_memory, *m_deallocationStream);
     else

@@ -52,6 +52,7 @@ template <typename T, ImageUtils26::Channels channels,
           ImageUtils26::Width width, ImageUtils26::Height height>
 struct ImageBufferProperties : ImageProperties<channels, width, height> {
   static constexpr std::size_t bufferSize = (channels * ImageUtils26::SizeOfPixelChannel<T> * width * height).value;
+  static constexpr std::size_t elementCount = bufferSize / sizeof(T);
 
   using DataType = T;
 };

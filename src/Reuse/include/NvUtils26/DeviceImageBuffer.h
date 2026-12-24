@@ -44,8 +44,10 @@ class DeviceImageBuffer
 
   using HostBufferType = HostImageBuffer<DataTypeT, ChannelsT, WidthT, HeightT>;
 
-  std::expected<HostBufferType, std::string> toHost() {
-    return this->template toHost<HostBufferType>();
+  std::expected<HostBufferType, std::string> toHost(
+      std::span<DataTypeT> memory,
+      std::optional<cudaStream_t> stream = std::nullopt) const {
+    return this->template copyToHost<HostBufferType>(memory, stream);
   }
 
   DataTypeT* ptr() { return reinterpret_cast<DataTypeT*>(this->memory()); }

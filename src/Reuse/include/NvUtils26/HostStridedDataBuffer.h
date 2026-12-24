@@ -14,12 +14,12 @@ class HostStridedDataBuffer
     : public ImageUtils26::StridedDataBufferBufferAdaptor<
           DataTypeT, StrideInBytesT, HeightT> {
  public:
-  using ImageUtils26::ImageBufferAdaptor<DataTypeT, StrideInBytesT,
-                                         HeightT>::ImageBufferAdaptor;
+  using ImageUtils26::StridedDataBufferBufferAdaptor<
+      DataTypeT, StrideInBytesT, HeightT>::StridedDataBufferBufferAdaptor;
 
   template <typename Allocator>
   using DeviceBufferType = DeviceStridedDataBuffer<DataTypeT, StrideInBytesT,
-                                                   StrideInBytesT, Allocator>;
+                                                   HeightT, Allocator>;
 
   template <typename Allocator = DefaultAllocator>
   std::expected<DeviceBufferType<Allocator>, std::string> toDevice(
@@ -31,10 +31,7 @@ class HostStridedDataBuffer
 
     return buffer.state()
         .and_then([this, &buffer, &allocationStream] {
-          constexpr auto size =
-              (ImageUtils26::GetStrideInBytes(StrideInBytesT) *
-               ImageUtils26::GetHeight(HeightT))
-                  .value;
+          constexpr auto size = HostStridedDataBuffer::bufferSizeInBytes;
 
           if (allocationStream)
             return checkResult(cudaMemcpyAsync(

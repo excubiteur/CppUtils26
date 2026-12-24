@@ -17,6 +17,7 @@
 // Host and device buffers are wrapped in classes that have
 // compile time image and buffer info
 #include <NvUtils26/HostImageBuffer.h>
+#include <NvUtils26/HostStridedDataBuffer.h>
 
 // CUDA memory for images
 // Supports custom allocators
@@ -39,11 +40,17 @@
 
 // Usd std as far as possible
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <span>
 #include <string>
-#
+
+// Fills in NppStreamContext from the current device
+#include <NvUtils26/StreamContext.h>
+
+// Collects several std::expected results, returning early on the first failure
+#include <MetaUtils26/ExpectedTuple.h>
 
 const auto path = std::filesystem::path("../images/");
 const std::filesystem::path InputFile[]{
@@ -70,115 +77,155 @@ std::expected<void, std::string> loadRaw8BitImage(
   return {};
 }
 
-std::expected<void, std::string> processImages() {
-  using namespace NvUtils26::Abbreviated;
+std::expected<void, std::string> saveRaw(std::span<const std::byte> data,
+                                         const std::filesystem::path& path) {
+  std::ofstream file(path, std::ios::binary);
 
-  constexpr int nImage0Width = 313;
-  constexpr int nImage0Height = 317;
-  constexpr int nImage1Width = 64;
-  constexpr int nImage1Height = 64;
-
-  // Structs for compile time info: width, height and channels
-  using Image0 = ImageProperties<C1, W{nImage0Width}, H{nImage0Height}>;
-  using Image1 = ImageProperties<C1, W{nImage1Width}, H{nImage1Height}>;
-
-  // Add data type to info
-  using ImageBuffer0_8u = Image0::WithChannelDataType<Npp8u>;
-  using ImageBuffer1_8u = Image1::WithChannelDataType<Npp8u>;
-
-  // In this example, boost::array is used for host buffers.
-  // Any alternative is possible e.g.OpenCV and FFmpeg. The only required
-  // interface is the memory wrapped in a std::span.
-  boost::array<Npp8u, ImageBuffer1_8u::bufferSize> inputImage0;
-  boost::array<Npp8u, ImageBuffer1_8u::bufferSize> inputImage1;
-
-  if (auto result = loadRaw8BitImage(inputImage0, InputFile[0])
-                        .transform_error([](const std::string& msg) {
-                          return std::format("Error loading first image: {}",
-                                             msg);
-                        });
-      !result)
-    return result;
-
-  if (auto result = loadRaw8BitImage(inputImage1, InputFile[1])
-                        .transform_error([](const std::string& msg) {
-                          return std::format("Error loading second image: {}",
-                                             msg);
-                        });
-      !result)
-    return result;
-
-  // Adaptors to give raw host memory "shape". Takes the boost::array memory
-  // as std::span and wraps it in a class with compile time width/height/type
-  // info They also know how to copy contents to CUDA memory
-  ImageBuffer0_8u::HostImageBuffer inputImage0_8u_Host(std::span{inputImage0});
-  ImageBuffer1_8u::HostImageBuffer inputImage1_8u_Host(std::span{inputImage1});
-
-  // structs used for info only.
-  using ImageBuffer0_32f = Image0::WithChannelDataType<Npp32f>;
-  using ImageBuffer1_32f = Image1::WithChannelDataType<Npp32f>;
-
-  ImageBuffer0_32f::DeviceImageBuffer outputTransformImage0_32f_Device;
-  ImageBuffer1_32f::DeviceImageBuffer outputTransformImage1_32f_Device;
-
-  using ImageBuffer0_16u = Image0::WithChannelDataType<Npp16u>;
-  using ImageBuffer1_16u = Image1::WithChannelDataType<Npp16u>;
-
-  ImageBuffer0_16u::DeviceImageBuffer outputTruncatedImage0_16u_Device;
-  ImageBuffer1_16u::DeviceImageBuffer outputTruncatedImage1_16u_Device;
-
-  // The contents of boost:: a
-  auto result = inputImage0_8u_Host.toDevice().transform_error(
-      [](const std::string& msg) {
-        return std::format("inputImageDeviceBuffer0 copying error: {}", msg);
-      });
-
-  auto inputImageDeviceBuffer0 = std::move(*result);
-
-  ImageBuffer0_16u::DeviceImageBuffer output;
-
-  NvUtils26::DistanceTransformPBABuffer<Image0::Width, Image0::Height>
-      scratchBuffer0;
-
-  NvUtils26::DistanceTransformPBABuffer<Image1::Width, Image0::Height>
-      scratchBuffer1;
-
-  boost::array<Npp32f, ImageBuffer0_32f::bufferSize>
-      outputTransformImage0_32f_Host;
-  boost::array<Npp32f, ImageBuffer0_32f::bufferSize>
-      outputTransformImage1_32f_Host;
-
-  boost::array<Npp16u, ImageBuffer0_16u::bufferSize>
-      outputTruncatedImage0_16u_Host;
-  boost::array<Npp16u, ImageBuffer1_16u::bufferSize>
-      outputTruncatedImage1_16u_Host;
-
-  // This is a way to get compile time quatities without angle brackets. Uses
-  // deduction guides.
-  NvUtils26::DeviceStridedDataBuffer buffer(Fixed::D<Npp16s>,
-                                      Fixed::S<D<Npp16s> * W{nImage0Width}>,
-                                      Fixed::H<nImage0Height>);
-
-  // constexpr auto image0voronoiSize =
-  //     Image0::Width * SizeOf<Npp16s> * C2 * Image0::Height;
-
-  // constexpr auto image1voronoiSize =
-  //     Image1::Width * SizeOf<Npp16s> * 2 * Image1::Height;
-
-  // boost::array<Npp16s, image0voronoiSize.value>
-  //     outputVoronoiDiagram0_16s_Host;
-  // boost::array<Npp16s, image1voronoiSize.value>
-  //     outputVoronoiDiagram1_16s_Host;
-
-  // auto r = DistanceTransformPBA(inputImageDeviceBuffer0, 0, 0, {}, {}, {},
-  //                               output, Image0::Size, scratchBuffer0, {});
+  if (!file.write(reinterpret_cast<const char*>(data.data()), data.size()))
+    return std::unexpected{std::format("Could not write {}", path.string())};
 
   return {};
 }
 
+// Copy a device result back to host memory and write it to a file
+template <typename T, std::size_t N>
+std::expected<void, std::string> download(const auto& deviceBuffer,
+                                          boost::array<T, N>& hostMemory,
+                                          const std::filesystem::path& file) {
+  return deviceBuffer.toHost(std::span{hostMemory}).and_then([&](auto&&) {
+    return saveRaw(std::as_bytes(std::span{hostMemory}), file);
+  });
+}
+
+// Buffers report allocation failure through state(): turn that into expected
+template <typename Buffer>
+std::expected<Buffer, std::string> checked(Buffer buffer) {
+  if (auto state = buffer.state(); !state)
+    return std::unexpected{state.error()};
+  return buffer;
+}
+
+struct OutputFiles {
+  std::filesystem::path truncated, voronoi, exact;
+};
+
+// The upstream sample passes the Voronoi buffer of the second image in the
+// relative Manhattan distances position. SecondPlane reproduces that.
+enum class SecondPlane { Voronoi, ManhattanDistances };
+
+template <typename Image, SecondPlane Plane>
+std::expected<void, std::string> processImage(
+    const std::filesystem::path& input, const OutputFiles& outputs,
+    const NppStreamContext& ctx) {
+  using namespace NvUtils26::Abbreviated;
+  using NvUtils26::DistanceTransformPBA;
+
+  // Add data type to info. Structs used for info only.
+  using ImageBuffer8u = typename Image::template WithChannelDataType<Npp8u>;
+  using ImageBuffer16u = typename Image::template WithChannelDataType<Npp16u>;
+  using ImageBuffer32f = typename Image::template WithChannelDataType<Npp32f>;
+
+  // In this example, boost::array is used for host buffers.
+  // Any alternative is possible e.g.OpenCV and FFmpeg. The only required
+  // interface is the memory wrapped in a std::span.
+  boost::array<Npp8u, ImageBuffer8u::elementCount> inputHostMemory;
+
+  if (auto result = loadRaw8BitImage(inputHostMemory, input); !result)
+    return result;
+
+  // Adaptor to give raw host memory "shape", with compile time
+  // width/height/type info. It also knows how to copy to CUDA memory
+  typename ImageBuffer8u::HostImageBuffer inputHost(
+      std::span{inputHostMemory});
+
+  // All device memory, allocated up front
+  auto buffers =
+      MetaUtils26::ExpectedTuple([&] { return inputHost.toDevice(); })
+          .Append([] {
+            return checked(
+                typename ImageBuffer16u::template DeviceImageBuffer<>{});
+          })
+          .Append([] {
+            return checked(
+                typename ImageBuffer32f::template DeviceImageBuffer<>{});
+          })
+          .Append([] {
+            // Two interleaved Npp16s values (x, y) per pixel. This is a way
+            // to get compile time quantities without angle brackets on the
+            // buffer: deduction guides.
+            return checked(NvUtils26::DeviceStridedDataBuffer(
+                Fixed::D<Npp16s>,
+                Fixed::S<SizeOfPixelChannel<Npp16s> * C2 * Image::Width>,
+                Fixed::H<Image::Height.value>));
+          })
+          .Append([] {
+            return checked(NvUtils26::DistanceTransformPBABuffer<
+                           Image::Width, Image::Height>{});
+          });
+  if (!buffers) return std::unexpected{buffers.error()};
+  auto& [src, truncated, exact, voronoi, scratch] = buffers.value();
+
+  constexpr Npp8u site = 0;
+  constexpr auto none = std::nullopt;
+
+  auto transformed =
+      DistanceTransformPBA(src, site, site, none, none, none, truncated,
+                           scratch, ctx)
+          .and_then([&](auto&&) {
+            if constexpr (Plane == SecondPlane::Voronoi)
+              return DistanceTransformPBA(src, site, site, voronoi, none, none,
+                                          none, scratch, ctx)
+                  .and_then([&](auto&&) {
+                    return DistanceTransformPBA(src, site, site, none, none,
+                                                none, exact, scratch, ctx);
+                  });
+            else
+              return DistanceTransformPBA(src, site, site, none, none, voronoi,
+                                          exact, scratch, ctx);
+          });
+  if (!transformed) return std::unexpected{transformed.error()};
+
+  boost::array<Npp16u, ImageBuffer16u::elementCount> truncatedHost;
+  boost::array<Npp16s, 2 * ImageBuffer16u::elementCount> voronoiHost;
+  boost::array<Npp32f, ImageBuffer32f::elementCount> exactHost;
+
+  return download(truncated, truncatedHost, outputs.truncated)
+      .and_then([&] {
+        return download(voronoi, voronoiHost, outputs.voronoi);
+      })
+      .and_then([&] { return download(exact, exactHost, outputs.exact); });
+}
+
+std::expected<void, std::string> processImages() {
+  using namespace NvUtils26::Abbreviated;
+
+  // Structs for compile time info: width, height and channels
+  using Image0 = ImageProperties<C1, W{313}, H{317}>;
+  using Image1 = ImageProperties<C1, W{64}, H{64}>;
+
+  auto ctx = NvUtils26::makeStreamContext();
+  if (!ctx) return std::unexpected{ctx.error()};
+
+  const OutputFiles outputs0{
+      path / "DistanceTransformTruncated_Dolphin1_313x317_16u.raw",
+      path / "DistanceTransformVoronoi_Dolphin1_626x317_16s.raw",
+      path / "DistanceTransformTrue_Dolphin1_313x317_32f.raw"};
+  const OutputFiles outputs1{
+      path / "DistanceTransformTruncated_TestImage3_diamond_64x64_16u.raw",
+      path / "DistanceTransformVoronoi_TestImage3_128x64_16s.raw",
+      path / "DistanceTransformTrue_TestImage3_diamond_64x64_32f.raw"};
+
+  return processImage<Image0, SecondPlane::Voronoi>(InputFile[0], outputs0,
+                                                    *ctx)
+      .and_then([&] {
+        return processImage<Image1, SecondPlane::ManhattanDistances>(
+            InputFile[1], outputs1, *ctx);
+      });
+}
+
 int main() {
   if (auto result = processImages(); !result) {
-    std::cout << result.error().c_str() << std::endl;
+    std::cout << result.error() << std::endl;
     return -1;
   }
 

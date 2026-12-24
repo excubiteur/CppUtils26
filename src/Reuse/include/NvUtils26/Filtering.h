@@ -21,6 +21,8 @@
 
 #include <nppi_filtering_functions.h>
 
+#include <utility>
+
 namespace NvUtils26 {
 
 template <ImageUtils26::IsWidth auto width, ImageUtils26::IsHeight auto height,
@@ -51,16 +53,20 @@ class DistanceTransformPBABuffer : public ImageUtils26::DataSpec<Npp8u> {
   DistanceTransformPBABuffer(const DistanceTransformPBABuffer&) = delete;
   DistanceTransformPBABuffer& operator=(const DistanceTransformPBABuffer&) = delete;
 
-  DistanceTransformPBABuffer(DistanceTransformPBABuffer&& other) noexcept {
-    cleanup();
-    m_memory = other.m_memory;
-    other.m_memory = nullptr;
-  }
+  DistanceTransformPBABuffer(DistanceTransformPBABuffer&& other) noexcept
+      : m_state(std::move(other.m_state)),
+        m_deallocationStream(other.m_deallocationStream),
+        m_memory(std::exchange(other.m_memory, nullptr)) {}
 
-  DistanceTransformPBABuffer& operator=(DistanceTransformPBABuffer&& other) noexcept {
-    cleanup();
-    m_memory = other.m_memory;
-    other.m_memory = nullptr;
+  DistanceTransformPBABuffer& operator=(
+      DistanceTransformPBABuffer&& other) noexcept {
+    if (this != &other) {
+      cleanup();
+      m_state = std::move(other.m_state);
+      m_deallocationStream = other.m_deallocationStream;
+      m_memory = std::exchange(other.m_memory, nullptr);
+    }
+    return *this;
   }
 
   std::expected<void, std::string> state() const { return m_state; }
@@ -69,6 +75,7 @@ class DistanceTransformPBABuffer : public ImageUtils26::DataSpec<Npp8u> {
 
  private:
   void cleanup() {
+    if (!m_memory) return;
     if (m_deallocationStream)
       Allocator().deallocate(m_memory, *m_deallocationStream);
     else
@@ -77,85 +84,111 @@ class DistanceTransformPBABuffer : public ImageUtils26::DataSpec<Npp8u> {
 
   std::expected<void, std::string> m_state{};
   std::optional<cudaStream_t> m_deallocationStream;
-  void* m_memory;
+  void* m_memory{};
 };
 
-template <ImageUtils26::Channels C, NppData InputDataType, auto InputWidth, auto InputHeight,
-          typename InputAllocator, NppData OutputDataType, auto OutputWidth, auto OutputHeight,
-          typename OutputAllocator, auto VoronoiStride = ImageUtils26::StrideInBytes{0},
-          auto VoronoiHeight = ImageUtils26::Height{0},
-          typename VoronoiAllocator = NvUtils26::DefaultAllocator,
-          auto VoronoiIndicesStride = ImageUtils26::StrideInBytes{0},
-          auto VoronoiIndicesHeight = ImageUtils26::Height{0},
-          typename VoronoiIndicesAllocator = NvUtils26::DefaultAllocator,
-          auto VoronoiAbsoluteManhattanDistancesStride = ImageUtils26::StrideInBytes{0},
-          auto VoronoiAbsoluteManhattanDistancesHeight = ImageUtils26::Height{0},
-          typename VoronoiAbsoluteManhattanDistancesAllocator = NvUtils26::DefaultAllocator,
+namespace FilteringPrivate {
+
+template <typename T>
+concept NoOutput = std::same_as<std::remove_cvref_t<T>, std::nullopt_t>;
+
+// Data type of the transform output. Without one, NPP's 16u variant is used.
+template <typename T>
+struct TransformData {
+  using type = typename std::remove_cvref_t<T>::DataType;
+};
+template <NoOutput T>
+struct TransformData<T> {
+  using type = Npp16u;
+};
+
+// Optional Voronoi-type output: std::nullopt or a strided Npp16s buffer
+template <auto Width, auto Height, typename T>
+std::pair<Npp16s*, int> StridedPlane(T&& buffer) {
+  if constexpr (NoOutput<T>) {
+    return {nullptr, 0};
+  } else {
+    using Buffer = std::remove_cvref_t<T>;
+    static_assert(std::same_as<typename Buffer::DataType, Npp16s>);
+    // Two interleaved Npp16s values per pixel
+    static_assert(Buffer::bufferSizeInBytes >=
+                      std::size_t{Width.value} * 2 * sizeof(Npp16s) *
+                          Height.value,
+                  "Voronoi-type output buffer is too small");
+    return {buffer.ptr(), static_cast<int>(buffer.strideInBytes().value)};
+  }
+}
+
+}  // namespace FilteringPrivate
+
+// voronoi, voronoiIndices, manhattanDistances and transform are each either a
+// device buffer or std::nullopt. ROI is the whole source image.
+template <ImageUtils26::Channels C, NppData InputDataType, auto Width,
+          auto Height, typename InputAllocator, typename Voronoi,
+          typename Indices, typename Distances, typename Transform,
           auto ScratchWidth, auto ScratchHeight, typename ScratchAllocator>
-  requires ImageUtils26::SameWidth<InputWidth, OutputWidth> &&
-           ImageUtils26::SameWidth<InputWidth, ScratchWidth>
+  requires(Width.value == ScratchWidth.value &&
+           Height.value == ScratchHeight.value)
 std::expected<NppResult, std::string> DistanceTransformPBA(
-    NvUtils26::DeviceImageBuffer<InputDataType, C, InputWidth, InputHeight, InputAllocator>& src,
+    DeviceImageBuffer<InputDataType, C, Width, Height, InputAllocator>& src,
     std::convertible_to<InputDataType> auto nMinSiteValue,
-    std::convertible_to<InputDataType> auto nMaxSiteValue,
-    std::optional<DeviceStridedDataBuffer<Npp16s, VoronoiStride, VoronoiHeight, VoronoiAllocator>&>
-        voronoi,
-    std::optional<DeviceStridedDataBuffer<Npp16s>&> voronoiIndices,
-    std::optional<DeviceStridedDataBuffer<Npp16s>&> voronoiMahattanDistances,
-    NvUtils26::DeviceImageBuffer<OutputDataType, C, OutputWidth, OutputHeight, OutputAllocator>&
-        transform,
-    ImageUtils26::Size size,
-    NvUtils26::DistanceTransformPBABuffer<ScratchWidth, ScratchHeight, ScratchAllocator>&
-        deviceBuffer,
+    std::convertible_to<InputDataType> auto nMaxSiteValue, Voronoi&& voronoi,
+    Indices&& voronoiIndices, Distances&& manhattanDistances,
+    Transform&& transform,
+    DistanceTransformPBABuffer<ScratchWidth, ScratchHeight, ScratchAllocator>&
+        scratch,
     NppStreamContext nppStreamCtx) {
+  using OutputDataType =
+      typename FilteringPrivate::TransformData<Transform>::type;
+
   static constexpr auto func = MetaUtils26::FindGlobalFunction(
-      GetFunctionName<InputDataType, OutputDataType, C>("DistanceTransformPBA"));
+      GetFunctionName<InputDataType, OutputDataType, C>(
+          "DistanceTransformPBA"));
+  static_assert(std::meta::is_function(func),
+                "Input/Output format combo not found!");
 
-  static_assert(std::meta::is_function(func), "Input/Output format combo not found!");
+  if (auto state = src.state(); !state)
+    return std::unexpected{state.error()};
+  if (auto state = scratch.state(); !state)
+    return std::unexpected{state.error()};
 
-  InputDataType* pSrc = src.ptr();
-  int nSrcStep = (ImageUtils26::SizeOfPixelChannel<InputDataType> * C * InputWidth).value;
+  std::expected<void, std::string> outputs{};
+  auto check = [&outputs](auto&& output) {
+    if constexpr (!FilteringPrivate::NoOutput<decltype(output)>)
+      if (outputs) outputs = output.state();
+  };
+  check(voronoi);
+  check(voronoiIndices);
+  check(manhattanDistances);
+  check(transform);
+  if (!outputs) return std::unexpected{outputs.error()};
 
-  using VoronoiPair = std::pair<Npp16s*, int>;
+  auto [pVoronoi, voronoiStep] =
+      FilteringPrivate::StridedPlane<Width, Height>(voronoi);
+  auto [pIndices, indicesStep] =
+      FilteringPrivate::StridedPlane<Width, Height>(voronoiIndices);
+  auto [pDistances, distancesStep] =
+      FilteringPrivate::StridedPlane<Width, Height>(manhattanDistances);
 
-  Npp16s* pDstVoronoi;
-  int nDstVoronoiStep;
-  std::tie(pDstVoronoi, nDstVoronoiStep) = voronoi.transform([](auto& v) 
-    {
-      return VoronoiPair{v.ptr(), VoronoiStride.value};
-    }).or_else([] ->std::optional<VoronoiPair> {
-      return VoronoiPair{static_cast<Npp16s*>(nullptr), 0};
-    }).value();
+  OutputDataType* pTransform = nullptr;
+  int transformStep = 0;
+  if constexpr (!FilteringPrivate::NoOutput<Transform>) {
+    static_assert(std::remove_cvref_t<Transform>::bufferSizeInBytes ==
+                      std::size_t{Width.value} * Height.value *
+                          sizeof(OutputDataType),
+                  "Transform buffer does not match the source image");
+    pTransform = transform.ptr();
+    transformStep = static_cast<int>(Width.value * sizeof(OutputDataType));
+  }
 
-  Npp16s* pDstVoronoiIndices;
-  int nDstVoronoiIndicesStep;
-  std::tie(pDstVoronoiIndices, nDstVoronoiIndicesStep) = voronoiIndices.transform([](auto& v) {
-      return VoronoiPair{v.ptr(), VoronoiIndicesStride.value}; })
-    .or_else([]  ->std::optional<VoronoiPair>{
-      return VoronoiPair{static_cast<Npp16s*>(nullptr), 0}; }).value();
+  const int srcStep = static_cast<int>(Width.value * sizeof(InputDataType));
+  const NppiSize roi{Width.value, Height.value};
 
-
-  Npp16s* pDstVoronoiAbsoluteManhattanDistances;
-  int nDstVoronoiManhattanDistancesStep;
-  std::tie(pDstVoronoiAbsoluteManhattanDistances, nDstVoronoiManhattanDistancesStep) = voronoiMahattanDistances.transform([](auto& v) {
-      return VoronoiPair{v.ptr(), VoronoiAbsoluteManhattanDistancesStride.value}; }).or_else([] ->std::optional<VoronoiPair> {
-      return VoronoiPair{static_cast<Npp16s*>(nullptr), 0};
-  }).value();
-
-  OutputDataType* pDstTransform = transform.ptr();
-  int nDstTransformStep =
-      (ImageUtils26::SizeOfPixelChannel<OutputDataType> * C * OutputWidth).value;
-
-  NppiSize oSizeROI{InputWidth.value, InputHeight.value};
-
-  Npp8u* pDeviceBuffer = deviceBuffer.ptr();
-
-  auto result = [:func:](pSrc, nSrcStep, nMinSiteValue, nMaxSiteValue, pDstVoronoi, nDstVoronoiStep,
-                         pDstVoronoiIndices, nDstVoronoiIndicesStep,
-                         pDstVoronoiAbsoluteManhattanDistances, nDstVoronoiManhattanDistancesStep,
-                         pDstTransform, nDstTransformStep, oSizeROI, pDeviceBuffer, nppStreamCtx);
-
-  return NvUtils26::checkStatus(result);
+  return checkStatus([:func:](
+      src.ptr(), srcStep, static_cast<InputDataType>(nMinSiteValue),
+      static_cast<InputDataType>(nMaxSiteValue), pVoronoi, voronoiStep,
+      pIndices, indicesStep, pDistances, distancesStep, pTransform,
+      transformStep, roi, scratch.ptr(), nppStreamCtx));
 }
 
 }  // namespace NvUtils26
