@@ -211,34 +211,33 @@ This is a WIP.
 Watch this space
 
 */
-#include <SafeArray26/Abstract.h>
-#include <SafeArray26/Initialize.h>
-#include <SafeArray26/LinearVar.h>
+#include <SafeArray26/Abbreviated.h>
 
-namespace Model {
-using namespace SafeArray26;
+namespace Prod {
+using namespace SafeArray26::Abbreviated;
 
-using P = AbstractIndexBaseSet<"P">;
+using prod = Model<"prod">;
 
-using a = AbstractSafeArray<"a", double, P>;
-using c = AbstractSafeArray<"c", double, P>;
-using u = AbstractSafeArray<"u", double, P>;
+using P = Set<"P">;
 
-using prod = LinearModel<"prod">;
-using X = IndexedLinearVar<prod, "X", double, P>;
+using a = Param<"a", double, P>;
+using c = Param<"c", double, P>;
+using u = Param<"u", double, P>;
 
-}  // namespace Model
+using X = Var<prod, "X", double, P>;
+
+}  // namespace Prod
 
 void model(const auto& data) {
   using namespace SafeArray26;
 
-  const auto& P = GetModelData<Model::P>(data);
+  const auto& P = GetModelData<Prod::P>(data);
 
-  const auto& a = GetModelData<Model::a>(data);
-  const auto& c = GetModelData<Model::c>(data);
-  const auto& u = GetModelData<Model::u>(data);
+  const auto& a = GetModelData<Prod::a>(data);
+  const auto& c = GetModelData<Prod::c>(data);
+  const auto& u = GetModelData<Prod::u>(data);
 
-  const auto& X = GetModelData<Model::X>(data);
+  const auto& X = GetModelData<Prod::X>(data);
 
   auto index = P.begin();
   assert(a[*index] == 200);
@@ -259,13 +258,13 @@ void model(const auto& data) {
     assert((2 * X[i]).column() == expected);
     ++expected;
   }
-  assert(data.template columns<Model::prod>() == 2);
+  assert(data.template columns<Prod::prod>() == 2);
 }
 
 int main() {
-  using namespace Model;
+  using namespace Prod;
 
-  auto data = Data<>{}
+  auto data = SafeArray26::Data<>{}
                   .init<P, a, c, u>(
                       {{"bands", 200, 25, 6000}, {"coils", 140, 30, 4000}})
                   .declare<X>();
