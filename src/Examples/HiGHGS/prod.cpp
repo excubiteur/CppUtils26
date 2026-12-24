@@ -213,6 +213,7 @@ Watch this space
 */
 #include <SafeArray26/Abstract.h>
 #include <SafeArray26/Initialize.h>
+#include <SafeArray26/LinearVar.h>
 
 namespace Model {
 using namespace SafeArray26;
@@ -221,7 +222,11 @@ using P = AbstractIndexBaseSet<"P">;
 
 using a = AbstractSafeArray<"a", double, P>;
 using c = AbstractSafeArray<"c", double, P>;
-using u = AbstractSafeArray<"d", double, P>;
+using u = AbstractSafeArray<"u", double, P>;
+
+using prod = LinearModel<"prod">;
+using X = IndexedLinearVar<prod, "X", double, P>;
+
 }  // namespace Model
 
 void model(const auto& data) {
@@ -232,6 +237,8 @@ void model(const auto& data) {
   const auto& a = GetModelData<Model::a>(data);
   const auto& c = GetModelData<Model::c>(data);
   const auto& u = GetModelData<Model::u>(data);
+
+  const auto& X = GetModelData<Model::X>(data);
 
   auto index = P.begin();
   assert(a[*index] == 200);
@@ -245,13 +252,23 @@ void model(const auto& data) {
   auto sum1 = P | Sum([&](const auto& i) { return c[i]; });
 
   auto values = a | Transform([](double x) { return x * 2.0; });
+
+  std::size_t expected = 0;
+  for (const auto& i : P) {
+    assert(X.column(i) == expected);
+    assert((2 * X[i]).column() == expected);
+    ++expected;
+  }
+  assert(data.template columns<Model::prod>() == 2);
 }
 
 int main() {
   using namespace Model;
 
-  auto data = Data<>{}.init<P, a, c, u>(
-      {{"bands", 200, 25, 6000}, {"coils", 140, 30, 4000}});
+  auto data = Data<>{}
+                  .init<P, a, c, u>(
+                      {{"bands", 200, 25, 6000}, {"coils", 140, 30, 4000}})
+                  .declare<X>();
 
   model(data);
 }

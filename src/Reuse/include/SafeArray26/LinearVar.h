@@ -1,25 +1,37 @@
 #pragma once
 #include <MetaUtils26/FixedString.h>
 
+#include <array>
+#include <cstddef>
+#include <limits>
+#include <memory>
 #include <stdexcept>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vector>
+
+#include "Abstract.h"
 
 namespace SafeArray26 {
 
 class IndexedLinearVarBase {
  public:
-  size_t
-      m_firstIndexInModel;  // The index of the first var as seem by SCIP/HiGHGS
+  // Column of this variable's first entry in the HiGHS/SCIP model.
+  [[nodiscard]] std::size_t firstIndexInModel() const noexcept {
+    return m_firstIndexInModel;
+  }
+
+ private:
+  template <class...>
+  friend class Data;
+  std::size_t m_firstIndexInModel = 0;
 };
 
-// Lays out the IndexedLinearVars to give them indices in
-// the SCIP/HiGHGS model
+// Tag naming the model a variable belongs to. The column layout itself lives in
+// Data, so that Data stays a persistent value.
 template <MetaUtils26::FixedString UniqueName>
-class LinearModel {
- public:
- private:
-  std::vector<IndexedLinearVarBase*> m_indexedVariables;
-};
+struct LinearModel {};
 
 namespace detail {
 template <class T>
@@ -50,6 +62,7 @@ class IndexedLinearVar : public IndexedLinearVarBase {
                 "CoefficientType must be arithmetic.");
 
  public:
+  using model_type = Model;
   using coefficient_type = CoefficientType;
   using index_tuple_type = std::tuple<typename IndexSets::IndexType...>;
   using index_sets_type = std::tuple<const IndexSets*...>;
@@ -66,6 +79,11 @@ class IndexedLinearVar : public IndexedLinearVarBase {
     }
     [[nodiscard]] CoefficientType coefficient() const noexcept {
       return m_coefficient;
+    }
+
+    // Solver column of this term.
+    [[nodiscard]] std::size_t column() const {
+      return m_owner->firstIndexInModel() + m_owner->linear_position(m_indices);
     }
 
     template <detail::Arithmetic Scalar>
@@ -147,6 +165,16 @@ class IndexedLinearVar : public IndexedLinearVarBase {
   [[nodiscard]] CoefficientType value(Indices&&... indices) const {
     return m_coefficients.at(
         linear_position(index_tuple_type{std::forward<Indices>(indices)...}));
+  }
+
+  // Solver column of x[i, ...].
+  template <class... Indices>
+    requires(sizeof...(Indices) == dimensions &&
+             (std::same_as<std::remove_cvref_t<Indices>,
+                           typename IndexSets::IndexType> &&
+              ...))
+  [[nodiscard]] std::size_t column(Indices&&... indices) const {
+    return (*this)[std::forward<Indices>(indices)...].column();
   }
 
   [[nodiscard]] const std::vector<CoefficientType>& coefficients()

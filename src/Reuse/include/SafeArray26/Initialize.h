@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "Abstract.h"
+#include "LinearVar.h"
 
 namespace SafeArray26 {
 
@@ -223,6 +224,54 @@ struct stored_block {
 };
 
 // -----------------------------------------------------------------------------
+// Declared variables
+// -----------------------------------------------------------------------------
+
+template <class T>
+struct is_indexed_var : std::false_type {};
+
+template <class Model, MetaUtils26::FixedString Name, class Coefficient,
+          class... Sets>
+struct is_indexed_var<IndexedLinearVar<Model, Name, Coefficient, Sets...>>
+    : std::true_type {};
+
+// Takes a place in Data's block list next to the initialized blocks. It is held
+// by shared_ptr because terms store the address of their variable.
+template <class Var>
+struct stored_var {
+  using block_type = stored_var;
+  using set_type = Var;  // lets Data's uniqueness check cover variables
+
+  std::shared_ptr<Var> object;
+
+  template <class T>
+  const T& get() const {
+    return *object;
+  }
+
+  template <class T>
+  T& get() {
+    return *object;
+  }
+};
+
+template <class Block, class Model>
+struct column_count {
+  static std::size_t of(const Block&) { return 0; }
+};
+
+template <class Var, class Model>
+struct column_count<stored_var<Var>, Model> {
+  static std::size_t of(const stored_var<Var>& block) {
+    if constexpr (std::same_as<typename Var::model_type, Model>) {
+      return block.object->size();
+    } else {
+      return 0;
+    }
+  }
+};
+
+// -----------------------------------------------------------------------------
 // Compile-time lookup of a block by one of its concrete types
 // -----------------------------------------------------------------------------
 
@@ -233,6 +282,9 @@ template <class T, class Set, class... Arrays>
 struct initialized_block_has_type<T, initialized_block<Set, Arrays...>>
     : std::bool_constant<std::same_as<T, Set> ||
                          (std::same_as<T, Arrays> || ...)> {};
+
+template <class T, class Var>
+struct initialized_block_has_type<T, stored_var<Var>> : std::is_same<T, Var> {};
 
 template <class T, class StoredBlock>
 struct block_has_type
@@ -309,8 +361,35 @@ class Data {
     return init_rows<Set, Arrays...>(std::move(rows));
   }
 
-  // Retrieve an index set or safe array directly by its concrete type.
-  // The type must occur in exactly one initialized block.
+  // Add a decision variable over index sets already in this Data. It takes the
+  // next free columns of its model, in declaration order.
+  template <class Var>
+    requires detail::is_indexed_var<Var>::value &&
+             (detail::matching_type_count_v<Var, Blocks...> == 0)
+  [[nodiscard]] auto declare() const {
+    auto object =
+        make_var<Var>(static_cast<typename Var::index_sets_type*>(nullptr));
+    object->m_firstIndexInModel = columns<typename Var::model_type>();
+
+    using Stored = detail::stored_var<Var>;
+    return Data<Blocks..., Stored>{std::tuple_cat(
+        m_blocks, std::tuple<Stored>{Stored{std::move(object)}})};
+  }
+
+  // Number of solver columns used by a model's variables.
+  template <class Model>
+  [[nodiscard]] std::size_t columns() const {
+    return std::apply(
+        [](const auto&... block) {
+          return (std::size_t{0} + ... +
+                  detail::column_count<std::remove_cvref_t<decltype(block)>,
+                                       Model>::of(block));
+        },
+        m_blocks);
+  }
+
+  // Retrieve an index set, safe array or variable directly by its concrete
+  // type. The type must occur in exactly one initialized block.
   template <class T>
     requires(detail::matching_type_count_v<T, Blocks...> == 1)
   [[nodiscard]] const T& get() const {
@@ -385,6 +464,11 @@ class Data {
   }
 
  private:
+  template <class Var, class... Sets>
+  [[nodiscard]] auto make_var(std::tuple<const Sets*...>*) const {
+    return std::make_shared<Var>(get<Sets>()...);
+  }
+
   template <class Set, class... Arrays, class Key, class... Values>
   [[nodiscard]] auto init_rows(
       std::vector<std::tuple<Key, Values...>> rows) const {
