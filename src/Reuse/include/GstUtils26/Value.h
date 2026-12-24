@@ -14,14 +14,80 @@
 #include <glib-object.h>
 
 #include <string>
+#include <type_traits>
+
+#include <GstUtils26/EnumType.h>
 
 namespace GstUtils26 {
+
+// Read a GValue holding the GType that paramSpec<T> registers.
+template <typename T>
+T getValue(const GValue* v) {
+  if constexpr (std::is_same_v<T, bool>)
+    return g_value_get_boolean(v);
+  else if constexpr (std::is_same_v<T, gint8>)
+    return g_value_get_schar(v);
+  else if constexpr (std::is_same_v<T, guint8>)
+    return g_value_get_uchar(v);
+  else if constexpr (std::is_same_v<T, gint>)
+    return g_value_get_int(v);
+  else if constexpr (std::is_same_v<T, guint>)
+    return g_value_get_uint(v);
+  else if constexpr (std::is_same_v<T, gint64>)
+    return g_value_get_int64(v);
+  else if constexpr (std::is_same_v<T, guint64>)
+    return g_value_get_uint64(v);
+  else if constexpr (std::is_same_v<T, glong>)
+    return g_value_get_long(v);
+  else if constexpr (std::is_same_v<T, gulong>)
+    return g_value_get_ulong(v);
+  else if constexpr (std::is_same_v<T, gfloat>)
+    return g_value_get_float(v);
+  else if constexpr (std::is_same_v<T, gdouble>)
+    return g_value_get_double(v);
+  else if constexpr (std::is_enum_v<T>)
+    return static_cast<T>(g_value_get_enum(v));
+  else if constexpr (std::is_same_v<T, std::string>) {
+    const char* s = g_value_get_string(v);
+    return s ? s : "";
+  } else
+    static_assert(false, "unsupported property type");
+}
 
 class GAny {
   GValue* ptr_;
 
  public:
   explicit GAny(GValue* ptr) noexcept : ptr_(ptr) {}
+
+  GAny& operator=(gint8 v) {
+    g_value_set_schar(ptr_, v);
+    return *this;
+  }
+
+  GAny& operator=(guint8 v) {
+    g_value_set_uchar(ptr_, v);
+    return *this;
+  }
+
+  template <typename E>
+    requires std::is_enum_v<E>
+  GAny& operator=(E v) {
+    g_value_set_enum(ptr_, static_cast<gint>(v));
+    return *this;
+  }
+
+#if GLIB_SIZEOF_LONG != 8
+  GAny& operator=(glong v) {
+    g_value_set_long(ptr_, v);
+    return *this;
+  }
+
+  GAny& operator=(gulong v) {
+    g_value_set_ulong(ptr_, v);
+    return *this;
+  }
+#endif
 
   GAny& operator=(int v) {
     g_value_set_int(ptr_, v);
@@ -69,7 +135,9 @@ class GAny {
   }
 
   template <typename T>
-  T get() const;
+  T get() const {
+    return getValue<T>(ptr_);
+  }
 
   operator int() const { return g_value_get_int(ptr_); }
 
@@ -96,7 +164,9 @@ class GAnyConst {
   explicit GAnyConst(const GValue* ptr) noexcept : ptr_(ptr) {}
 
   template <typename T>
-  T get() const;
+  T get() const {
+    return getValue<T>(ptr_);
+  }
 
   operator int() const { return g_value_get_int(ptr_); }
 

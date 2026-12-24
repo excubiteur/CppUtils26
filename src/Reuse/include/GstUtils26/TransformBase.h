@@ -41,18 +41,14 @@ template <typename T, MetaUtils26::FixedString name, auto desc,
           MetaUtils26::FixedString src_caps = "ANY">
 class TransformBase {
  private:
-  GstBaseTransform* getParent() {
-    return &reinterpret_cast<TransformContainer<T>*>(
-                reinterpret_cast<char*>(this) -
-                offsetof(TransformContainer<T>, transform))
-                ->parent;
-  }
-
-  const GstBaseTransform* getParent() const {
-    return &reinterpret_cast<const TransformContainer<T>*>(
-                reinterpret_cast<const char*>(this) -
-                offsetof(TransformContainer<T>, transform))
-                ->parent;
+  // `this` need not coincide with the T object (virtual functions, other
+  // bases), so go through T before stepping back to the container.
+  GstBaseTransform* getParent() const {
+    const T* self = static_cast<const T*>(this);
+    auto* bytes = reinterpret_cast<const char*>(self) -
+                  offsetof(TransformContainer<T>, transform);
+    auto* container = reinterpret_cast<const TransformContainer<T>*>(bytes);
+    return const_cast<GstBaseTransform*>(&container->parent);
   }
 
  public:
@@ -73,29 +69,23 @@ class TransformBase {
     return gst_base_transform_get_buffer_pool(getParent());
   }
 
-  gboolean set_allocator(GstBufferPool* pool, GstAllocator* allocator,
-                         const GstAllocationParams* params, GstQuery* query) {
-    return gst_base_transform_set_allocator(getParent(), pool, allocator,
-                                            params, query);
-  }
-
   // ------------------------------------------------------------
   // Transform configuration
   // ------------------------------------------------------------
 
   gboolean is_in_place() const {
     return gst_base_transform_is_in_place(
-        const_cast<GstBaseTransform*>(getParent()));
+        getParent());
   }
 
   gboolean is_passthrough() const {
     return gst_base_transform_is_passthrough(
-        const_cast<GstBaseTransform*>(getParent()));
+        getParent());
   }
 
   gboolean is_qos_enabled() const {
     return gst_base_transform_is_qos_enabled(
-        const_cast<GstBaseTransform*>(getParent()));
+        getParent());
   }
 
   void set_in_place(gboolean in_place) {

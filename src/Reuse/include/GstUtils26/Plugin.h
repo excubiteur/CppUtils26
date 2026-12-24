@@ -48,10 +48,17 @@ class Plugin {
             ...);
   }
 
+  static constexpr bool hasNoReleaseDate() {
+    return desc.release_datetime.data[0] == '\0';
+  }
+
   inline static GstPluginDesc s_desc{
       desc.major_version, desc.minor_version, desc.name,    desc.description,
       registerElements,   desc.version,       desc.license, desc.source,
-      desc.package,       desc.origin};
+      desc.package,       desc.origin,
+      // NULL, not "", when there is no release date
+      hasNoReleaseDate() ? nullptr : static_cast<const char*>(desc.release_datetime),
+      {}};
 
  public:
   static GstPluginDesc* getDesc() { return &s_desc; }

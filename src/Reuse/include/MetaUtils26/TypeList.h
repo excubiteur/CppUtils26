@@ -101,9 +101,10 @@ class TypeList {
   template <auto Index>
   using GetItem = boost::mp11::mp_at_c<type, Index>;
 
-  using First = boost::mp11::mp_front<type>;
+  // void for an empty list: a member alias must not fail to instantiate
+  using First = boost::mp11::mp_front<boost::mp11::mp_push_back<type, void>>;
 
-  using Last = boost::mp11::mp_back<type>;
+  using Last = boost::mp11::mp_back<boost::mp11::mp_push_front<type, void>>;
 
   using Size = boost::mp11::mp_size<type>;
 

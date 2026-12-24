@@ -18,10 +18,58 @@
 #include <MetaUtils26/Property.h>
 #include <glib-object.h>
 
+#include <boost/mp11.hpp>
+#include <meta>
+#include <string_view>
 namespace GstUtils26 {
+
+namespace detail {
+consteval bool declaresFunction(std::meta::info type, std::string_view name) {
+  using namespace std::meta;
+  for (info m : members_of(type, access_context::unchecked()))
+    if ((is_function(m) || is_function_template(m)) && has_identifier(m) &&
+        identifier_of(m) == name)
+      return true;
+  return false;
+}
+}  // namespace detail
+
+// A function with a vfunc's name but the wrong signature (or access) would
+// otherwise be silently ignored.
+#define GSTUTILS26_CHECK(fn, Concept)                                  \
+  static_assert(!detail::declaresFunction(^^T, #fn) || Concept<T>,     \
+                #fn " is declared but is private or has the wrong signature")
 
 template <typename T>
 class TransformWrapper {
+  using PropList = MetaUtils26::Properties<T>;
+
+  static_assert(alignof(T) <= 2 * sizeof(void*),
+                "GObject instances cannot hold over-aligned types");
+
+  GSTUTILS26_CHECK(transform_caps, ImplementsTransformCaps);
+  GSTUTILS26_CHECK(fixate_caps, ImplementsFixateCaps);
+  GSTUTILS26_CHECK(accept_caps, ImplementsAcceptCaps);
+  GSTUTILS26_CHECK(set_caps, ImplementsSetCaps);
+  GSTUTILS26_CHECK(query, ImplementsQuery);
+  GSTUTILS26_CHECK(decide_allocation, ImplementsDecideAllocation);
+  GSTUTILS26_CHECK(filter_meta, ImplementsFilterMeta);
+  GSTUTILS26_CHECK(propose_allocation, ImplementsProposeAllocation);
+  GSTUTILS26_CHECK(transform_size, ImplementsTransformSize);
+  GSTUTILS26_CHECK(get_unit_size, ImplementsGetUnitSize);
+  GSTUTILS26_CHECK(start, ImplementsStart);
+  GSTUTILS26_CHECK(stop, ImplementsStop);
+  GSTUTILS26_CHECK(sink_event, ImplementsSinkEvent);
+  GSTUTILS26_CHECK(src_event, ImplementsSrcEvent);
+  GSTUTILS26_CHECK(prepare_output_buffer, ImplementsPrepareOutputBuffer);
+  GSTUTILS26_CHECK(copy_metadata, ImplementsCopyMetadata);
+  GSTUTILS26_CHECK(transform_meta, ImplementsTransformMeta);
+  GSTUTILS26_CHECK(before_transform, ImplementsBeforeTransform);
+  GSTUTILS26_CHECK(transform, ImplementsTransform);
+  GSTUTILS26_CHECK(transform_ip, ImplementsTransformIp);
+  GSTUTILS26_CHECK(submit_input_buffer, ImplementsSubmitInputBuffer);
+  GSTUTILS26_CHECK(generate_output, ImplementsGenerateOutput);
+
   struct TransformClass {
     GstBaseTransformClass parent;
   };
@@ -50,15 +98,29 @@ class TransformWrapper {
   static void init(TransformContainer<T>* transforParent) {
     void* transform = &transforParent->transform;
     // Apply default constructor using placement new
-    new (transform) T();
+    applyDefaults(*new (transform) T());
   }
 
-  static void (*parentFinalize)(GObject* object);
+  inline static void (*parentFinalize)(GObject* object) = nullptr;
   static void deinit(GObject* object) {
-    if (parentFinalize) parentFinalize(object);
-    TransformContainer<T>* self =
-        reinterpret_cast<TransformContainer<T>*>(object);
-    self->transform.~T();
+    // Destroy T first: the parent's finalize chain frees the instance memory.
+    getTransformPtr(object)->~T();
+    parentFinalize(object);
+  }
+
+  static void applyDefaults(T& self) {
+    PropList::DoForEach([&]<typename P>(P) {
+      if constexpr (requires { P::info.defaultValue; }) {
+        using Def = typename P::Def;
+        const auto value =
+            defaultAs<typename Def::type>(P::info.defaultValue);
+        // Assign read-only data members too, not only settable properties.
+        if constexpr (requires { Def::get(self) = value; })
+          Def::get(self) = value;
+        else if constexpr (Def::writable)
+          Def::set(self, value);
+      }
+    });
   }
 
  public:
@@ -86,45 +148,46 @@ class TransformWrapper {
     return &reinterpret_cast<TransformContainer<T>*>(base)->transform;
   }
 
-  using PropList =
-      MetaUtils26::ExtractPointersToAnnotatedDataMembers<TransformType>;
-
   static void getProperty(GObject* object, guint prop_id, GValue* value,
                           GParamSpec* pspec) {
-    GAny v(value);
-    v = MetaUtils26::GetPropValue<PropList>(getTransformPtr(object),
-                                            prop_id - 1);
+    boost::mp11::mp_with_index<PropList::size>(prop_id - 1, [&](auto i) {
+      using P = typename PropList::template GetItem<i>;
+      if constexpr (P::Def::readable)
+        GAny{value} = P::Def::get(*getTransformPtr(object));
+    });
   }
 
   static void setProperty(GObject* object, guint prop_id, const GValue* value,
                           GParamSpec* pspec) {
-    GAnyConst v(value);
-    MetaUtils26::SetPropValue<PropList>(getTransformPtr(object), prop_id - 1,
-                                        v);
+    boost::mp11::mp_with_index<PropList::size>(prop_id - 1, [&](auto i) {
+      using P = typename PropList::template GetItem<i>;
+      using Def = typename P::Def;
+      if constexpr (Def::writable)
+        Def::set(*getTransformPtr(object),
+                 GAnyConst{value}.template get<typename Def::type>());
+    });
   }
 
   static void installProperties(GObjectClass* klass) {
-    PropList::DoForEachWithIndex(
-        [&]<typename I, typename PropInfoT>(I, PropInfoT) {
-          static constexpr auto index = I::value;
-          using PropInfo = PropInfoT::type;
+    if constexpr (!PropList::empty) {
+      klass->get_property = getProperty;
+      klass->set_property = setProperty;
 
-          using PropDataType = MetaUtils26::PropertyDataType<PropInfo>;
-          static constexpr auto name = MetaUtils26::PropertyName<PropInfo>;
-          static constexpr auto desc = MetaUtils26::PropertyInfo<PropInfo>;
-          static constexpr bool isGettable = MetaUtils26::IsGettable<PropInfo>;
-          static constexpr bool isSettable = MetaUtils26::IsSettable<PropInfo>;
+      PropList::DoForEachWithIndex([&]<typename I, typename Id>(I, Id) {
+        using P = typename Id::type;
+        using Def = typename P::Def;
 
-          static_assert(isGettable || isSettable);
+        static constexpr GParamFlags flags = static_cast<GParamFlags>(
+            Def::readable
+                ? (Def::writable ? G_PARAM_READWRITE | GST_PARAM_CONTROLLABLE
+                                 : G_PARAM_READABLE)
+                : G_PARAM_WRITABLE);
 
-          static constexpr GParamFlags flags = static_cast<GParamFlags>(
-              (isGettable ? (isSettable ? G_PARAM_READWRITE : G_PARAM_READABLE)
-                          : G_PARAM_WRITABLE) |
-              GST_PARAM_CONTROLLABLE);
-
-          g_object_class_install_property(
-              klass, index + 1, paramSpec<PropDataType, desc>(name, flags));
-        });
+        g_object_class_install_property(
+            klass, I::value + 1,
+            paramSpec<typename Def::type, P::info>(P::Name, flags));
+      });
+    }
   }
 
   // transform_caps
@@ -320,9 +383,6 @@ class TransformWrapper {
     setMetaData((GstElementClass*)objClass);
 
     installProperties(objClass);
-
-    objClass->get_property = getProperty;
-    objClass->set_property = setProperty;
 
     if constexpr (ImplementsTransformCaps<TransformType>)
       klass->transform_caps = &wrap_transform_caps;

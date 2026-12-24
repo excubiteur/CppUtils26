@@ -15,22 +15,39 @@
 
 #include <concepts>
 #include <functional>
+#include <meta>
 #include <type_traits>
 #include <utility>
 
 namespace MetaUtils26 {
 
 template <typename T>
-concept MemberObjectPointer = std::is_member_object_pointer_v<T>;
+concept IsMemberObjectPointer = std::is_member_object_pointer_v<T>;
 
 template <typename T>
-concept MemberFunctionPointer = std::is_member_function_pointer_v<T>;
+concept IsMemberFunctionPointer = std::is_member_function_pointer_v<T>;
 
 template <typename T>
-concept MemberPointer = MemberObjectPointer<T> || MemberFunctionPointer<T>;
+concept IsMemberPointer = IsMemberObjectPointer<T> || IsMemberFunctionPointer<T>;
 
 struct NullGetter {};
 struct NullSetter {};
+
+template <typename P>
+inline constexpr std::meta::info reflectedMemberType =
+    ^^typename MemberPointerTraits<P>::member_type;
+
+// The value type a property holds: the member's type, a getter's return type,
+// or a setter's sole parameter type.
+consteval std::meta::info PropertyValueType(std::meta::info pointerType,
+                                            bool isGetter) {
+  using namespace std::meta;
+  const info memberType = extract<info>(
+      substitute(^^reflectedMemberType, {pointerType}));
+  if (!is_function_type(memberType)) return remove_cvref(memberType);
+  if (isGetter) return remove_cvref(return_type_of(memberType));
+  return remove_cvref(parameters_of(memberType)[0]);
+}
 
 template <auto Getter, auto Setter>
 class PropDef {
@@ -43,29 +60,30 @@ class PropDef {
 
   static constexpr bool writable = !std::same_as<decltype(Setter), NullSetter>;
 
-  static_assert(!readable || MemberPointer<decltype(Getter)>);
+  static_assert(!readable || IsMemberPointer<decltype(Getter)>);
 
-  static_assert(!writable || MemberPointer<decltype(Setter)>);
+  static_assert(!writable || IsMemberPointer<decltype(Setter)>);
 
-  using type = std::decay_t<
-      typename std::conditional<readable, return_type<decltype(Getter)>,
-                                return_type<decltype(Setter)>>::type>;
+  static_assert(readable || writable);
+
+  using type = typename[:PropertyValueType(
+      readable ? ^^decltype(Getter) : ^^decltype(Setter), readable):];
 
   template <typename Self>
-    requires MemberObjectPointer<decltype(Getter)>
+    requires IsMemberObjectPointer<decltype(Getter)>
   static constexpr decltype(auto) get(Self&& self) {
     return std::forward<Self>(self).*getter;
   }
 
   template <typename Self>
-    requires MemberFunctionPointer<decltype(Getter)> &&
+    requires IsMemberFunctionPointer<decltype(Getter)> &&
              std::invocable<decltype(Getter), Self>
   static constexpr decltype(auto) get(Self&& self) {
     return std::invoke(getter, std::forward<Self>(self));
   }
 
   template <typename Self, typename Value>
-    requires MemberObjectPointer<decltype(Setter)> &&
+    requires IsMemberObjectPointer<decltype(Setter)> &&
              requires(Self&& self, Value&& value) {
                std::forward<Self>(self).*setter = std::forward<Value>(value);
              }
@@ -74,7 +92,7 @@ class PropDef {
   }
 
   template <typename Self, typename Value>
-    requires MemberFunctionPointer<decltype(Setter)> &&
+    requires IsMemberFunctionPointer<decltype(Setter)> &&
              std::invocable<decltype(Setter), Self, Value>
   static constexpr decltype(auto) set(Self&& self, Value&& value) {
     return std::invoke(setter, std::forward<Self>(self),

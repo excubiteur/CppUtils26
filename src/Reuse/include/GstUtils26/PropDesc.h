@@ -11,10 +11,15 @@
  * See https://unlicense.org/ for the full license text.
  */
 
+#include <GstUtils26/EnumType.h>
 #include <MetaUtils26/FixedString.h>
+#include <MetaUtils26/Property.h>
 #include <glib-object.h>
 
 #include <cstddef>
+#include <limits>
+#include <string>
+#include <type_traits>
 
 namespace GstUtils26 {
 
@@ -28,60 +33,98 @@ struct PropDesc {
 template <typename T, std::size_t N1, std::size_t N2>
 PropDesc(const char (&)[N1], const char (&)[N2], T) -> PropDesc<T, N1, N2>;
 
+// String properties: the default is stored as a FixedString so that the
+// descriptor stays usable as a template argument.
+template <std::size_t N1, std::size_t N2, std::size_t N3>
+PropDesc(const char (&)[N1], const char (&)[N2], const char (&)[N3])
+    -> PropDesc<MetaUtils26::FixedString<N3>, N1, N2>;
+
+// Initialiser order: nick, blurb, min, max, default
 template <typename T, std::size_t N1, std::size_t N2>
-struct NumericPropDesc : PropDesc<T, N1, N2> {
+struct NumericPropDesc {
+  MetaUtils26::FixedString<N1> nick;
+  MetaUtils26::FixedString<N2> blurb;
   T min;
   T max;
+  T defaultValue;
 };
 
 template <typename T, std::size_t N1, std::size_t N2>
 NumericPropDesc(const char (&)[N1], const char (&)[N2], T, T, T)
     -> NumericPropDesc<T, N1, N2>;
 
+// Convert a descriptor's default to the property's type
+template <typename T, typename D>
+T defaultAs(const D& value) {
+  if constexpr (std::is_same_v<T, std::string>)
+    return std::string(static_cast<const char*>(value));
+  else
+    return static_cast<T>(value);
+}
+
+namespace detail {
+template <typename T, typename Make, typename Desc>
+GParamSpec* numeric(Make make, const gchar* name, const gchar* nick,
+                    const gchar* blurb, const Desc& desc, GParamFlags flags) {
+  if constexpr (requires { desc.min; }) {
+    return make(name, nick, blurb, desc.min, desc.max, desc.defaultValue,
+                flags);
+  } else {  // unannotated or plain PropDesc: full range of T
+    T fallback{};
+    if constexpr (requires { desc.defaultValue; })
+      fallback = desc.defaultValue;
+    return make(name, nick, blurb, std::numeric_limits<T>::lowest(),
+                std::numeric_limits<T>::max(), fallback, flags);
+  }
+}
+}  // namespace detail
+
 template <typename T, auto desc>
 GParamSpec* paramSpec(const gchar* name, GParamFlags flags) {
-  if constexpr (std::is_same_v<T, bool>)
-    return g_param_spec_boolean(name, desc.nick, desc.blurb, desc.defaultValue,
-                                flags);
+  using detail::numeric;
+  const gchar* nick = name;
+  const gchar* blurb = name;
+  if constexpr (requires { desc.nick; }) {
+    nick = desc.nick;
+    blurb = desc.blurb;
+  }
+
+  if constexpr (std::is_same_v<T, bool>) {
+    gboolean fallback = FALSE;
+    if constexpr (requires { desc.defaultValue; }) fallback = desc.defaultValue;
+    return g_param_spec_boolean(name, nick, blurb, fallback, flags);
+  }
   else if constexpr (std::is_same_v<T, gint8>)
-    return g_param_spec_char(name, desc.nick, desc.blurb, desc.min, desc.max,
-                             desc.defaultValue, flags);
+    return numeric<T>(g_param_spec_char, name, nick, blurb, desc, flags);
   else if constexpr (std::is_same_v<T, guint8>)
-    return g_param_spec_uchar(name, desc.nick, desc.blurb, desc.min, desc.max,
-                              desc.defaultValue, flags);
+    return numeric<T>(g_param_spec_uchar, name, nick, blurb, desc, flags);
   else if constexpr (std::is_same_v<T, gint>)
-    return g_param_spec_int(name, desc.nick, desc.blurb, desc.min, desc.max,
-                            desc.defaultValue, flags);
+    return numeric<T>(g_param_spec_int, name, nick, blurb, desc, flags);
   else if constexpr (std::is_same_v<T, guint>)
-    return g_param_spec_uint(name, desc.nick, desc.blurb, desc.min, desc.max,
-                             desc.defaultValue, flags);
-  else if constexpr (std::is_same_v<T, glong>)
-    return g_param_spec_long(name, desc.nick, desc.blurb, desc.min, desc.max,
-                             desc.defaultValue, flags);
-  else if constexpr (std::is_same_v<T, gulong>)
-    return g_param_spec_ulong(name, desc.nick, desc.blurb, desc.min, desc.max,
-                              desc.defaultValue, flags);
+    return numeric<T>(g_param_spec_uint, name, nick, blurb, desc, flags);
   else if constexpr (std::is_same_v<T, gint64>)
-    return g_param_spec_int64(name, desc.nick, desc.blurb, desc.min, desc.max,
-                              desc.defaultValue, flags);
+    return numeric<T>(g_param_spec_int64, name, nick, blurb, desc, flags);
   else if constexpr (std::is_same_v<T, guint64>)
-    return g_param_spec_uint64(name, desc.nick, desc.blurb, desc.min, desc.max,
-                               desc.defaultValue, flags);
-  else if constexpr (std::is_same_v<T, gunichar>)
-    return g_param_spec_unichar(name, desc.nick, desc.blurb, desc.defaultValue,
-                                flags);
+    return numeric<T>(g_param_spec_uint64, name, nick, blurb, desc, flags);
+  else if constexpr (std::is_same_v<T, glong>)
+    return numeric<T>(g_param_spec_long, name, nick, blurb, desc, flags);
+  else if constexpr (std::is_same_v<T, gulong>)
+    return numeric<T>(g_param_spec_ulong, name, nick, blurb, desc, flags);
   else if constexpr (std::is_same_v<T, gfloat>)
-    return g_param_spec_float(name, desc.nick, desc.blurb, desc.min, desc.max,
-                              desc.defaultValue, flags);
+    return numeric<T>(g_param_spec_float, name, nick, blurb, desc, flags);
   else if constexpr (std::is_same_v<T, gdouble>)
-    return g_param_spec_double(name, desc.nick, desc.blurb, desc.min, desc.max,
-                               desc.defaultValue, flags);
-  else if constexpr (std::is_same_v<T, std::string>)
-    return g_param_spec_string(name, desc.nick, desc.blurb, desc.defaultValue,
-                               flags);
-  else
-    static_assert(false, "WIP!");
-  ;
+    return numeric<T>(g_param_spec_double, name, nick, blurb, desc, flags);
+  else if constexpr (std::is_enum_v<T>) {
+    gint fallback = static_cast<gint>(firstEnumerator<T>());
+    if constexpr (requires { desc.defaultValue; })
+      fallback = static_cast<gint>(desc.defaultValue);
+    return g_param_spec_enum(name, nick, blurb, enumType<T>(), fallback, flags);
+  } else if constexpr (std::is_same_v<T, std::string>) {
+    const gchar* fallback = "";
+    if constexpr (requires { desc.defaultValue; }) fallback = desc.defaultValue;
+    return g_param_spec_string(name, nick, blurb, fallback, flags);
+  } else
+    static_assert(false, "unsupported property type");
 }
 
 /*
