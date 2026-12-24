@@ -3,6 +3,8 @@
 #include <MetaUtils26/FixedString.h>
 
 #include <boost/dynamic_bitset.hpp>
+#include <ranges>
+#include <vector>
 
 namespace SafeArray26 {
 
@@ -36,25 +38,38 @@ template <typename AbstractIndexSetT>
 class AbstractIndexIterator {
  public:
   using value_type = AbstractIndex<AbstractIndexSetT>;
+  using difference_type = std::ptrdiff_t;
+  using iterator_concept = std::forward_iterator_tag;
+  using iterator_category = std::forward_iterator_tag;
+
+  AbstractIndexIterator() = default;
 
   value_type operator*() const { return value_type(m_set, m_index); }
+
   AbstractIndexIterator& operator++() {
     ++m_index;
     return *this;
   }
-  bool operator!=(const AbstractIndexIterator& other) const {
-    return m_set != other.m_set || m_index != other.m_index;
+
+  AbstractIndexIterator operator++(int) {
+    auto previous = *this;
+    ++(*this);
+    return previous;
   }
-  bool operator==(const AbstractIndexIterator& other) const {
-    return !(*this != other);
+
+  friend bool operator==(const AbstractIndexIterator& a,
+                         const AbstractIndexIterator& b) {
+    return a.m_set == b.m_set && a.m_index == b.m_index;
   }
 
  private:
   friend AbstractIndexSetT;
+
   AbstractIndexIterator(const AbstractIndexSetT* set, std::size_t index)
       : m_set(set), m_index(index) {}
-  const AbstractIndexSetT* m_set;
-  std::size_t m_index;
+
+  const AbstractIndexSetT* m_set = nullptr;
+  std::size_t m_index = 0;
 };
 
 template <MetaUtils26::FixedString UniqueName>
@@ -131,8 +146,7 @@ class AbstractIndexSubset : public AbstractIndexSet<UniqueName> {
   boost::dynamic_bitset<> m_supersetMembers;
 };
 
-template <MetaUtils26::FixedString UniqueName,
-          typename T,
+template <MetaUtils26::FixedString UniqueName, typename T,
           typename... AbstractIndexSets>
 class AbstractSafeArray {
   static_assert(sizeof...(AbstractIndexSets) > 0,
@@ -155,9 +169,26 @@ class AbstractSafeArray {
     return m_items[linearIndex(indexes...)];
   }
 
-  std::size_t size() const noexcept {
-    return m_items.size();
+  // Expose the stored values as a standard C++ range. This allows an
+  // AbstractSafeArray to be used directly with range-for and std::ranges
+  // algorithms/views, while retaining typed-index access through operator[].
+  using iterator = typename std::vector<T>::iterator;
+  using const_iterator = typename std::vector<T>::const_iterator;
+
+  [[nodiscard]] iterator begin() noexcept { return m_items.begin(); }
+  [[nodiscard]] const_iterator begin() const noexcept {
+    return m_items.begin();
   }
+  [[nodiscard]] const_iterator cbegin() const noexcept {
+    return m_items.cbegin();
+  }
+
+  [[nodiscard]] iterator end() noexcept { return m_items.end(); }
+  [[nodiscard]] const_iterator end() const noexcept { return m_items.end(); }
+  [[nodiscard]] const_iterator cend() const noexcept { return m_items.cend(); }
+
+  [[nodiscard]] std::size_t size() const noexcept { return m_items.size(); }
+  [[nodiscard]] bool empty() const noexcept { return m_items.empty(); }
 
  private:
   static std::size_t arraySize(const std::vector<std::size_t>& dims) {
@@ -198,5 +229,41 @@ class AbstractSafeArray {
   std::vector<std::size_t> m_dimensions;
   std::vector<T> m_items;
 };
+
+inline constexpr auto& Transform = std::ranges::views::transform;
+
+template <typename Proj>
+struct SumProjFn : std::ranges::range_adaptor_closure<SumProjFn<Proj>> {
+  [[no_unique_address]] Proj proj;
+
+  constexpr explicit SumProjFn(Proj p) : proj(std::move(p)) {}
+
+  template <std::ranges::input_range R>
+  constexpr auto operator()(R&& r) const {
+    using T = std::remove_cvref_t<
+        std::invoke_result_t<const Proj&, std::ranges::range_reference_t<R>>>;
+
+    return std::ranges::fold_left(
+        std::forward<R>(r), T{},
+        [&](auto acc, auto&& value) { return acc + std::invoke(proj, value); });
+  }
+};
+
+struct SumFn : std::ranges::range_adaptor_closure<SumFn> {
+  // Sum(range)
+  template <std::ranges::input_range R>
+  constexpr auto operator()(R&& r) const {
+    return SumProjFn<std::identity>{}(std::forward<R>(r));
+  }
+
+  // Sum(projection)
+  template <typename Proj>
+    requires(!std::ranges::range<Proj>)
+  constexpr auto operator()(Proj&& proj) const {
+    return SumProjFn<std::decay_t<Proj>>{std::forward<Proj>(proj)};
+  }
+};
+
+inline constexpr SumFn Sum{};
 
 }  // namespace SafeArray26

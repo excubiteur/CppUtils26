@@ -3,6 +3,8 @@
 #include <SafeArray26/Abstract.h>
 #include <SafeArray26/Initialize.h>
 
+#include <ranges>
+
 namespace Model {
 using namespace SafeArray26;
 
@@ -14,6 +16,8 @@ using u = AbstractSafeArray<"d", double, P>;
 }  // namespace Model
 
 void model(const auto& data) {
+  using namespace SafeArray26;
+
   const auto& P = data.template get<Model::P>();
 
   const auto& a = data.template get<Model::a>();
@@ -28,6 +32,10 @@ void model(const auto& data) {
   assert(index == P.end());
 
   static_assert(!requires { a[1]; });
+
+  auto sum1 = P | Sum([&](const auto& i) { return c[i]; });
+
+  auto values = a | Transform([](double x) { return x * 2.0; });
 }
 
 int main() {
