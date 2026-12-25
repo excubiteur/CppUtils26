@@ -23,10 +23,27 @@
 
 namespace MetaUtils26 {
 
-struct NullType {};
+namespace Private
+{
 
 template <typename... Ts>
-class TypeList {
+struct TypeListBase;
+
+template <>
+struct TypeListBase<>{};
+
+template <typename T, typename... Ts>
+struct TypeListBase<T, Ts...>
+{
+  using First = boost::mp11::mp_front<boost::mp11::mp_list<T, Ts...>>;
+
+  using Last = boost::mp11::mp_back<boost::mp11::mp_list<T, Ts...>>;
+};
+
+}
+
+template <typename... Ts>
+class TypeList : public Private::TypeListBase<Ts...> {
   template <auto Lambda>
   struct CallableReturnType {
     template <typename T>
@@ -102,11 +119,6 @@ class TypeList {
 
   template <auto Index>
   using GetItem = boost::mp11::mp_at_c<type, Index>;
-
-  // NullType for an empty list: a member alias must not fail to instantiate
-  using First = boost::mp11::mp_front<boost::mp11::mp_push_back<type, NullType>>;
-
-  using Last = boost::mp11::mp_back<boost::mp11::mp_push_front<type, NullType>>;
 
   using Size = boost::mp11::mp_size<type>;
 

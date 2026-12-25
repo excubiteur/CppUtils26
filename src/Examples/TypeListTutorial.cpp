@@ -96,9 +96,16 @@ static_assert(same_as<Numbers::First, char>);
 static_assert(same_as<Numbers::Last, double>);
 static_assert(same_as<Numbers::GetItem<2>, long>);  // zero based
 
-// An empty list is valid: First and Last are NullType
+// An empty list is valid: First and Last are not members 
 static_assert(TypeList<>::empty && TypeList<>::size == 0);
-static_assert(same_as<TypeList<>::First, NullType>);
+template<typename T>
+concept HasFirst = requires { typename T::First; };
+static_assert(!HasFirst<TypeList<>>);
+static_assert(HasFirst<TypeList<int>>); 
+template<typename T>
+concept HasLast = requires { typename T::Last; };
+static_assert(!HasLast<TypeList<>>);
+static_assert(HasLast<TypeList<int>>); 
 
 // ---------------------------------------------------------------------------
 // 3. Predicates
