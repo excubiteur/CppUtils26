@@ -193,6 +193,8 @@ static_assert(same_as<Nested::Join, TypeList<int, char, TypeList<long>,
 
 // TransformMany = Transform then Join: each element maps to zero or more.
 // Returning TypeList<> drops the element, so this filters and maps in one step.
+// The naming was borrowed from .NET (Select/SelectMany).
+// Functional programmers will recognize this as monadic bind (transform being fmap)
 static_assert(same_as<TypeList<int, float, char>::
                           TransformManyToCallableReturnType<
                               []<typename T>(T) {
