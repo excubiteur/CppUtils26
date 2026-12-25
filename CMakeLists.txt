@@ -114,16 +114,16 @@ install(TARGETS GstPluginExample
     LIBRARY DESTINATION lib/gstreamer-1.0
 )
 
-add_executable(Property
-    src/Examples/Property.cpp
+add_executable(TypeListTutorial
+    src/Examples/TypeListTutorial.cpp
 )
 
-target_include_directories(Property PRIVATE
+target_include_directories(TypeListTutorial PRIVATE
     src/Reuse/include    
 )
 
-target_link_libraries(Property
-    PRIVATE PkgConfig::GSTREAMER         boost::boost  
+target_link_libraries(TypeListTutorial
+    boost::boost  
 )
 
 add_executable(live555Async26 src/ToDo/live555Async26.cpp)
