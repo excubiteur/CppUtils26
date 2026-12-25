@@ -96,9 +96,9 @@ static_assert(same_as<Numbers::First, char>);
 static_assert(same_as<Numbers::Last, double>);
 static_assert(same_as<Numbers::GetItem<2>, long>);  // zero based
 
-// An empty list is valid: First and Last are void
+// An empty list is valid: First and Last are NullType
 static_assert(TypeList<>::empty && TypeList<>::size == 0);
-static_assert(same_as<TypeList<>::First, void>);
+static_assert(same_as<TypeList<>::First, NullType>);
 
 // ---------------------------------------------------------------------------
 // 3. Predicates

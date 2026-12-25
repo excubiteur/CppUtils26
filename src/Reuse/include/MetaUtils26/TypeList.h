@@ -23,6 +23,8 @@
 
 namespace MetaUtils26 {
 
+struct NullType {};
+
 template <typename... Ts>
 class TypeList {
   template <auto Lambda>
@@ -101,10 +103,10 @@ class TypeList {
   template <auto Index>
   using GetItem = boost::mp11::mp_at_c<type, Index>;
 
-  // void for an empty list: a member alias must not fail to instantiate
-  using First = boost::mp11::mp_front<boost::mp11::mp_push_back<type, void>>;
+  // NullType for an empty list: a member alias must not fail to instantiate
+  using First = boost::mp11::mp_front<boost::mp11::mp_push_back<type, NullType>>;
 
-  using Last = boost::mp11::mp_back<boost::mp11::mp_push_front<type, void>>;
+  using Last = boost::mp11::mp_back<boost::mp11::mp_push_front<type, NullType>>;
 
   using Size = boost::mp11::mp_size<type>;
 
