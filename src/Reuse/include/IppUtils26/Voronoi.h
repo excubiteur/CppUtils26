@@ -17,7 +17,7 @@ template <auto Width, auto Height, auto Stride>
 void VoronoiDiagram(
     const ImageUtils26::ImageBufferAdaptor<Ipp8u, ImageUtils26::Channels::C1, Width, Height>& src,
     Ipp8u minSiteValue, Ipp8u maxSiteValue,
-    ImageUtils26::StridedDataBufferBufferAdaptor<Ipp16s, Stride,
+    ImageUtils26::StridedDataBufferAdaptor<Ipp16s, Stride,
                           ImageUtils26::FixedHeight<Height.value>>& voronoi) {
   constexpr int width = Width.value;
   constexpr int height = Height.value;

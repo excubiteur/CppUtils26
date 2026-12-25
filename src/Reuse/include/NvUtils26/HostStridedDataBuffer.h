@@ -11,11 +11,11 @@ template <typename DataTypeT,
           ImageUtils26::IsGeneralStrideInBytes auto StrideInBytesT,
           ImageUtils26::IsGeneralHeight auto HeightT>
 class HostStridedDataBuffer
-    : public ImageUtils26::StridedDataBufferBufferAdaptor<
+    : public ImageUtils26::StridedDataBufferAdaptor<
           DataTypeT, StrideInBytesT, HeightT> {
  public:
-  using ImageUtils26::StridedDataBufferBufferAdaptor<
-      DataTypeT, StrideInBytesT, HeightT>::StridedDataBufferBufferAdaptor;
+  using ImageUtils26::StridedDataBufferAdaptor<
+      DataTypeT, StrideInBytesT, HeightT>::StridedDataBufferAdaptor;
 
   template <typename Allocator>
   using DeviceBufferType = DeviceStridedDataBuffer<DataTypeT, StrideInBytesT,

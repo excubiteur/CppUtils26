@@ -44,15 +44,15 @@ class ImageBufferAdaptor
 template <typename DataTypeT,
           IsGeneralStrideInBytes auto StrideInBytesT = RuntimeStrideInBytes{},
           IsGeneralHeight auto HeightT = RuntimeHeight{}>
-class StridedDataBufferBufferAdaptor
+class StridedDataBufferAdaptor
     : public ImageUtils26::StridedImageInfoBufferBase<DataTypeT, StrideInBytesT,
                                                       HeightT> {
  public:
-  StridedDataBufferBufferAdaptor(std::span<DataTypeT> memory, auto, auto, auto)
+  StridedDataBufferAdaptor(std::span<DataTypeT> memory, auto, auto, auto)
       : m_memory(memory) {}
-  StridedDataBufferBufferAdaptor(std::span<DataTypeT> memory, Channels, auto)
+  StridedDataBufferAdaptor(std::span<DataTypeT> memory, Channels, auto)
       : m_memory(memory) {}
-  StridedDataBufferBufferAdaptor(std::span<DataTypeT> memory)
+  StridedDataBufferAdaptor(std::span<DataTypeT> memory)
       : m_memory(memory) {}
 
   DataTypeT* ptr() const { return this->m_memory.data(); }      

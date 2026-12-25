@@ -81,7 +81,7 @@ std::expected<void, std::string> processImage(
       std::span{truncatedMemory});
   typename ImageBuffer32f::ImageBufferAdaptor exact(std::span{exactMemory});
 
-  ImageUtils26::StridedDataBufferBufferAdaptor<
+  ImageUtils26::StridedDataBufferAdaptor<
       Ipp16s,
       ImageUtils26::FixedStrideInBytes<SizeOfPixelChannel<Ipp16s> * C2 * Image::Width>,
       ImageUtils26::FixedHeight<Image::Height.value>>
