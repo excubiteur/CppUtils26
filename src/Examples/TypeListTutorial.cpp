@@ -344,6 +344,9 @@ static_assert(same_as<NoBiggerThan<Numbers, 4>, TypeList<char, int, float>>);
 //       a TypeList with one element M per annotation, where
 //       M::value is the member pointer and M::annotation is the annotation
 //
+// It is used in GstUtils26 to support the writing of gstreamer plugin
+// transform elements as C++ classes.
+//
 // From TypeList.h: everything done to that list below.
 
 // Included here to show that nothing in Part 1 needs it
