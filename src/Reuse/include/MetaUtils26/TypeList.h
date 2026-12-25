@@ -138,16 +138,13 @@ class TypeList : public Private::TypeListBase<Ts...> {
 template <typename T>
 using AsTypeList = boost::mp11::mp_rename<T, TypeList>;
 
-template <std::convertible_to<bool> auto B>
-using MetaBool = boost::mp11::mp_bool<B>;
-
-// Return these in your predicates for FilterWithCallableReturningMetaBool,
-// AllOfUsingPredicateReturningMetaBool, AnyOfUsingPredicateReturningMetaBool
-static constexpr auto MetaTrue = boost::mp11::mp_true{};
-static constexpr auto MetaFalse = boost::mp11::mp_false{};
-
 // boost::mp11::mp_list is only for types
 // Lift values into types to work with values in mp_list
+
+template <std::convertible_to<bool> auto B>
+using MetaBool = boost::mp11::mp_bool<B>;
+using MetaTrue = boost::mp11::mp_true;
+using MetaFalse = boost::mp11::mp_false;
 
 template <typename... Ts>
 struct GetValuesFromTypes {
@@ -164,5 +161,10 @@ template <FixedString Value>
 struct MetaString {
   static constexpr auto value = std::string_view(Value);
 };
+
+// Return these in your predicates for FilterWithCallableReturningMetaBool,
+// AllOfUsingPredicateReturningMetaBool, AnyOfUsingPredicateReturningMetaBool
+static constexpr auto True = MetaTrue{};
+static constexpr auto False = MetaFalse{};
 
 }  // namespace MetaUtils26

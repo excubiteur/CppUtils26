@@ -240,7 +240,7 @@ static_assert(std::size(sizes) == 3);
 static_assert(sizes[0] == 1 && sizes[1] == 4 && sizes[2] == 8);
 
 // Any type with a static ::value works directly, without MetaValue
-static_assert(GetValuesFromTypes<std::true_type, std::false_type>
+static_assert(GetValuesFromTypes<MetaTrue, MetaFalse>
                   ::cast<int>[0] == 1);
 
 // The list must be non-empty: an array cannot be deduced to have zero length.
