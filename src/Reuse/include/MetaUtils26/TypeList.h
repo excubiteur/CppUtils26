@@ -124,6 +124,9 @@ class TypeList {
 template <typename T>
 using AsTypeList = boost::mp11::mp_rename<T, TypeList>;
 
+template <std::convertible_to<bool> auto B>
+using MetaBool = boost::mp11::mp_bool<B>;
+
 // Return these in your predicates for FilterWithCallableReturningMetaBool,
 // AllOfUsingPredicateReturningMetaBool, AnyOfUsingPredicateReturningMetaBool
 static constexpr auto MetaTrue = boost::mp11::mp_true{};

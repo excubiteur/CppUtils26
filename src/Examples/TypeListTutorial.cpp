@@ -108,16 +108,16 @@ static_assert(same_as<TypeList<>::First, void>);
 static_assert(Numbers::AllOf<std::is_arithmetic>::value);
 static_assert(Numbers::AnyOf<std::is_floating_point>::value);
 
-// Anything else is written inline. Return a type with ::value; bool_constant
+// Anything else is written inline. Return a type with ::value; MetaBool
 // turns any constant expression into one. (A plain bool does not work.)
 static_assert(Numbers::AnyOfUsingPredicateReturningMetaBool<
               []<typename T>(T) {
-                return std::bool_constant<(sizeof(T) <= 2)>{};
+                return MetaBool<(sizeof(T) <= 2)>{};
               }>::value);
 
 static_assert(Numbers::AllOfUsingPredicateReturningMetaBool<
               []<typename T>(T) {
-                return std::bool_constant<std::is_signed_v<T> ||
+                return MetaBool<std::is_signed_v<T> ||
                                           std::is_floating_point_v<T>>{};
               }>::value);
 
@@ -130,7 +130,7 @@ static_assert(!TypeList<>::AnyOf<std::is_integral>::value);
 // cannot be passed by value (void, abstract classes) do not work with lambdas.
 static_assert(!TypeList<const int>::AnyOfUsingPredicateReturningMetaBool<
               []<typename T>(T) {
-                return std::bool_constant<std::is_const_v<T>>{};
+                return MetaBool<std::is_const_v<T>>{};
               }>::value);
 static_assert(TypeList<const int>::AnyOf<std::is_const>::value);
 
@@ -143,7 +143,7 @@ static_assert(same_as<Numbers::Filter<std::is_floating_point>,
 
 static_assert(same_as<Numbers::FilterWithCallableReturningMetaBool<
                           []<typename T>(T) {
-                            return std::bool_constant<(sizeof(T) == 4)>{};
+                            return MetaBool<(sizeof(T) == 4)>{};
                           }>,
                       TypeList<int, float>>);
 
@@ -316,7 +316,7 @@ template <typename List, std::size_t Limit>
 using NoBiggerThan =
     typename List::template FilterWithCallableReturningMetaBool<
         []<typename T>(T) {
-          return std::bool_constant<(sizeof(T) <= Limit)>{};
+          return MetaBool<(sizeof(T) <= Limit)>{};
         }>;
 
 static_assert(same_as<NoBiggerThan<Numbers, 1>, TypeList<char>>);
