@@ -42,6 +42,10 @@ find_package(live555 REQUIRED)
 
 find_package(CUDAToolkit REQUIRED)
 
+set(IPP_DIR /opt/intel/oneapi/ipp/latest/lib/cmake/ipp)
+set(IPP_SHARED OFF)              # static; ON for shared
+find_package(IPP CONFIG REQUIRED)  # uppercase IPP
+
 add_executable(NPPDistanceTransform src/Examples/NPPDistanceTransform.cpp)
 
 target_link_libraries(NPPDistanceTransform PRIVATE 
@@ -62,6 +66,15 @@ target_link_libraries(NPPDistanceTransform PRIVATE
     magic_enum::magic_enum)
 
 target_include_directories(NPPDistanceTransform PRIVATE
+    src/Reuse/include    
+)
+
+add_executable(IPPDistanceTransform src/Examples/IPPDistanceTransform.cpp)
+
+target_link_libraries(IPPDistanceTransform PRIVATE     boost::boost  
+    IPP::ippcv IPP::ippcc IPP::ippi IPP::ipps IPP::ippvm IPP::ippcore)
+
+target_include_directories(IPPDistanceTransform PRIVATE
     src/Reuse/include    
 )
 
@@ -135,3 +148,4 @@ target_link_libraries(Experiment2 PRIVATE  boost::boost)
 add_executable(HiGHGS_prod src/Examples/HiGHGS/prod.cpp)
 target_link_libraries(HiGHGS_prod boost::boost  none)
 target_include_directories(HiGHGS_prod PRIVATE src/Reuse/include    )
+
