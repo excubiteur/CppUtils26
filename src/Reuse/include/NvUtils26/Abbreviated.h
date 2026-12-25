@@ -12,7 +12,7 @@
 
 #pragma once
 
-#include <ImageUtils26/Abbreviated.h>
+#include <ImageUtils26/CoreAbbreviated.h>
 #include <NvUtils26/ImageTraits.h>
 
 namespace NvUtils26 {

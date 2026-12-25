@@ -30,6 +30,13 @@ class ImageBufferAdaptor
       : m_memory(memory) {}
   ImageBufferAdaptor(std::span<DataTypeT> memory) : m_memory(memory) {}
 
+  DataTypeT* ptr() const { return this->m_memory.data(); }
+
+  static constexpr int step() {
+    return (ImageUtils26::SizeOfPixelChannel<DataTypeT> * ChannelsT * WidthT)
+        .value;
+  }
+
  protected:
   std::span<DataTypeT> m_memory;
 };
@@ -47,6 +54,8 @@ class StridedDataBufferBufferAdaptor
       : m_memory(memory) {}
   StridedDataBufferBufferAdaptor(std::span<DataTypeT> memory)
       : m_memory(memory) {}
+
+  DataTypeT* ptr() const { return this->m_memory.data(); }      
 
  protected:
   std::span<DataTypeT> m_memory;

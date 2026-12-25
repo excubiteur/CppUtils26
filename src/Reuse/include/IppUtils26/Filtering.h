@@ -1,7 +1,7 @@
 #pragma once
 
 #include <MetaUtils26/FindFunction.h>
-#include <IppUtils26/HostImageBuffer.h>
+#include <ImageUtils26/BufferAdaptor.h>
 #include <IppUtils26/IppError.h>
 #include <IppUtils26/Reflect.h>
 
@@ -44,8 +44,8 @@ class DistanceTransformBuffer {
 template <ImageUtils26::Channels C, IppData InputDataType,
           IppData OutputDataType, auto Width, auto Height>
 std::expected<IppResult, std::string> DistanceTransform(
-    const HostImageBuffer<InputDataType, C, Width, Height>& src,
-    HostImageBuffer<OutputDataType, C, Width, Height>& transform,
+    const ImageUtils26::ImageBufferAdaptor<InputDataType, C, Width, Height>& src,
+    ImageUtils26::ImageBufferAdaptor<OutputDataType, C, Width, Height>& transform,
     DistanceTransformBuffer<Width, Height>& scratch) {
   static constexpr auto func = MetaUtils26::FindGlobalFunction(
       GetFunctionName<InputDataType, OutputDataType, C>(
@@ -65,9 +65,9 @@ std::expected<IppResult, std::string> DistanceTransform(
 // NPP writes the truncated transform directly. With IPP it is a conversion.
 template <auto Width, auto Height>
 std::expected<IppResult, std::string> Truncate(
-    const HostImageBuffer<Ipp32f, ImageUtils26::Channels::C1, Width, Height>&
+    const ImageUtils26::ImageBufferAdaptor<Ipp32f, ImageUtils26::Channels::C1, Width, Height>&
         src,
-    HostImageBuffer<Ipp16u, ImageUtils26::Channels::C1, Width, Height>& dst) {
+    ImageUtils26::ImageBufferAdaptor<Ipp16u, ImageUtils26::Channels::C1, Width, Height>& dst) {
   return checkStatus(ippiConvert_32f16u_C1R(
       src.ptr(), src.step(), dst.ptr(), dst.step(),
       IppiSize{Width.value, Height.value}, ippRndZero));

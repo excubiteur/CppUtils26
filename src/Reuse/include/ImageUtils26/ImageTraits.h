@@ -14,6 +14,7 @@
 #pragma once
 
 #include <ImageUtils26/TypedValues.h>
+#include <ImageUtils26/BufferAdaptor.h>
 
 namespace ImageUtils26 {
 
@@ -55,6 +56,8 @@ struct ImageBufferProperties : ImageProperties<channels, width, height> {
   static constexpr std::size_t elementCount = bufferSize / sizeof(T);
 
   using DataType = T;
+
+  using ImageBufferAdaptor = ImageUtils26::ImageBufferAdaptor<T, channels, width, height>;  
 };
 
 }  // namespace ImageUtils26

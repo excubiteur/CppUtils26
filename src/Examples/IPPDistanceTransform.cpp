@@ -1,10 +1,7 @@
-// Intel IPP version of the NPP distance transform sample. Everything is in host
-// memory, held in boost::array and given "shape" by the same adaptors.
-#include <IppUtils26/Abbreviated.h>
+#include <ImageUtils26/Abbreviated.h>
 
 // Light wrappers for host memory, specifying image and buffer properties
-#include <IppUtils26/HostImageBuffer.h>
-#include <IppUtils26/HostStridedDataBuffer.h>
+#include <ImageUtils26/BufferAdaptor.h>
 
 // Looks up the IPP function from the buffer types with C++26 reflection
 #include <IppUtils26/Filtering.h>
@@ -62,7 +59,7 @@ struct OutputFiles {
 template <typename Image>
 std::expected<void, std::string> processImage(
     const std::filesystem::path& input, const OutputFiles& outputs) {
-  using namespace IppUtils26::Abbreviated;
+  using namespace ImageUtils26::Abbreviated;
 
   // Add data type to info. Structs used for info only.
   using ImageBuffer8u = typename Image::template WithChannelDataType<Ipp8u>;
@@ -79,12 +76,12 @@ std::expected<void, std::string> processImage(
   // Two interleaved Ipp16s values (x, y) per pixel
   boost::array<Ipp16s, 2 * ImageBuffer16u::elementCount> voronoiMemory;
 
-  typename ImageBuffer8u::HostImageBuffer src(std::span{inputMemory});
-  typename ImageBuffer16u::HostImageBuffer truncated(
+  typename ImageBuffer8u::ImageBufferAdaptor src(std::span{inputMemory});
+  typename ImageBuffer16u::ImageBufferAdaptor truncated(
       std::span{truncatedMemory});
-  typename ImageBuffer32f::HostImageBuffer exact(std::span{exactMemory});
+  typename ImageBuffer32f::ImageBufferAdaptor exact(std::span{exactMemory});
 
-  IppUtils26::HostStridedDataBuffer<
+  ImageUtils26::StridedDataBufferBufferAdaptor<
       Ipp16s,
       ImageUtils26::FixedStrideInBytes<SizeOfPixelChannel<Ipp16s> * C2 * Image::Width>,
       ImageUtils26::FixedHeight<Image::Height.value>>
@@ -111,7 +108,7 @@ std::expected<void, std::string> processImage(
 }
 
 std::expected<void, std::string> processImages() {
-  using namespace IppUtils26::Abbreviated;
+  using namespace ImageUtils26::Abbreviated;
 
   // Structs for compile time info: width, height and channels
   using Image0 = ImageProperties<C1, W{313}, H{317}>;

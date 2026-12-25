@@ -1,7 +1,6 @@
 #pragma once
 
-#include <IppUtils26/HostImageBuffer.h>
-#include <IppUtils26/HostStridedDataBuffer.h>
+#include <ImageUtils26/BufferAdaptor.h>
 
 #include <boost/array.hpp>
 
@@ -16,9 +15,9 @@ namespace IppUtils26 {
 // image has no sites
 template <auto Width, auto Height, auto Stride>
 void VoronoiDiagram(
-    const HostImageBuffer<Ipp8u, ImageUtils26::Channels::C1, Width, Height>& src,
+    const ImageUtils26::ImageBufferAdaptor<Ipp8u, ImageUtils26::Channels::C1, Width, Height>& src,
     Ipp8u minSiteValue, Ipp8u maxSiteValue,
-    HostStridedDataBuffer<Ipp16s, Stride,
+    ImageUtils26::StridedDataBufferBufferAdaptor<Ipp16s, Stride,
                           ImageUtils26::FixedHeight<Height.value>>& voronoi) {
   constexpr int width = Width.value;
   constexpr int height = Height.value;
