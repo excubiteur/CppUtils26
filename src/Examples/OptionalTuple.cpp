@@ -2,7 +2,18 @@
 // If any of them fail, you want to return early.
 // If they are created by functions returning std::optional,
 // then use OptionalTuple.
-// Not an applicative functor, but inspired by it.
+//
+// This is the applicative functor associated with std::optional,
+// expressed in its monoidal form, with deferred evaluation.
+//
+// Let T(A) = std::optional<A>.
+// Append implements the lax monoidal product map:
+//
+//     phi : T(A) x T(B) -> T(A x B)
+//
+// Append adds one factor at a time and keeps the tuple flat.
+// Evaluation is left to right. At the first empty result,
+// the remaining computations are not evaluated.
 
 #include <MetaUtils26/OptionalTuple.h>
 
