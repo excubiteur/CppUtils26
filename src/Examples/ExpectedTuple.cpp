@@ -1,9 +1,20 @@
 // Say you need to init a, b, c, d and e.
 // If any of them fail, you want to return early.
-// If they are created by functions returning std::expected
-// just tack on transform_error so they all have same error type.
+// If they are created by functions returning std::expected,
+// just tack on transform_error so they all have the same error type.
 // Then use ExpectedTuple.
-// Not an applicative functor, but inspired by it.
+//
+// This is the applicative functor associated with std::expected,
+// expressed in its monoidal form.
+//
+// For a fixed error type E, let T(A) = std::expected<A, E>.
+// Append implements the lax monoidal product map:
+//
+//     phi : T(A) x T(B) -> T(A x B)
+//
+// Append adds one factor at a time and keeps the tuple flat.
+// Evaluation is left to right. The first error is propagated,
+// and the remaining computations are not evaluated.
 
 #include <MetaUtils26/ExpectedTuple.h>
 
