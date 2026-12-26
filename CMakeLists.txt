@@ -99,7 +99,7 @@ pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET
 )
 
 add_library(GstPluginExample MODULE
-    src/Examples/GstPluginExample.cpp
+    src/Examples/GstUtils26/GstPluginExample.cpp
 )
 
 target_include_directories(GstPluginExample PRIVATE
@@ -125,6 +125,17 @@ set_target_properties(GstPluginExample PROPERTIES
 
 install(TARGETS GstPluginExample
     LIBRARY DESTINATION lib/gstreamer-1.0
+)
+
+add_executable(GstPluginTest  src/Examples/GstUtils26/GstPluginTest.cpp
+)
+
+target_include_directories(GstPluginTest PRIVATE
+    src/Reuse/include    
+)
+
+target_link_libraries(GstPluginTest
+    PRIVATE PkgConfig::GSTREAMER     boost::boost  
 )
 
 add_executable(TypeListTutorial
