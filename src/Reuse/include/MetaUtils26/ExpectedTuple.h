@@ -48,6 +48,8 @@ class ExpectedTupleT : public std::expected<std::tuple<Ts...>, E> {
  public:
   using Base::Base;
 
+  // A step returning std::expected<void, E> is evaluated and checked for an
+  // error, but appends nothing.
   template <typename F>
     requires std::invocable<F> &&
              requires {
@@ -57,30 +59,40 @@ class ExpectedTupleT : public std::expected<std::tuple<Ts...>, E> {
              std::same_as<typename ExpectedTraits<std::remove_cvref_t<
                               std::invoke_result_t<F>>>::error_type,
                           E>
-  auto Append(F&& f) && -> ExpectedTupleT<
-      E, Ts...,
-      typename ExpectedTraits<
-          std::remove_cvref_t<std::invoke_result_t<F>>>::value_type> {
+  auto Append(F&& f) && {
     using R = std::remove_cvref_t<std::invoke_result_t<F>>;
     using T = typename ExpectedTraits<R>::value_type;
-    using Result = ExpectedTupleT<E, Ts..., T>;
 
-    // Previous operation failed: propagate the error.
-    if (!*this) {
-      return Result(std::unexpected(std::move(*this).error()));
+    if constexpr (std::is_void_v<T>) {
+      // Previous operation failed: keep its error.
+      if (*this) {
+        // Invoke the next operation.
+        auto next = std::invoke(std::forward<F>(f));
+        if (!next) {
+          return ExpectedTupleT(std::unexpected(std::move(next).error()));
+        }
+      }
+      return ExpectedTupleT(std::move(*this));
+    } else {
+      using Result = ExpectedTupleT<E, Ts..., T>;
+
+      // Previous operation failed: propagate the error.
+      if (!*this) {
+        return Result(std::unexpected(std::move(*this).error()));
+      }
+
+      // Invoke the next operation.
+      auto next = std::invoke(std::forward<F>(f));
+
+      // Next operation failed.
+      if (!next) {
+        return Result(std::unexpected(std::move(next).error()));
+      }
+
+      // Both succeeded: append the new value.
+      return Result(std::tuple_cat(std::move(*this).value(),
+                                   std::tuple<T>{std::move(next).value()}));
     }
-
-    // Invoke the next operation.
-    auto next = std::invoke(std::forward<F>(f));
-
-    // Next operation failed.
-    if (!next) {
-      return Result(std::unexpected(std::move(next).error()));
-    }
-
-    // Both succeeded: append the new value.
-    return Result(std::tuple_cat(std::move(*this).value(),
-                                 std::tuple<T>{std::move(next).value()}));
   }
 };
 
@@ -91,18 +103,10 @@ template <typename F>
   }
 auto ExpectedTuple(F&& f) {
   using R = std::remove_cvref_t<std::invoke_result_t<F>>;
-  using T = typename ExpectedTraits<R>::value_type;
   using E = typename ExpectedTraits<R>::error_type;
 
-  using Result = ExpectedTupleT<E, T>;
-
-  auto result = std::invoke(std::forward<F>(f));
-
-  if (!result) {
-    return Result(std::unexpected(std::move(result).error()));
-  }
-
-  return Result(std::tuple<T>{std::move(result).value()});
+  // Start empty; Append decides whether the first step contributes a value.
+  return ExpectedTupleT<E>(std::tuple<>{}).Append(std::forward<F>(f));
 }
 
 }  // namespace MetaUtils26
