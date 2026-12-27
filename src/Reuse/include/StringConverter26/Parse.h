@@ -102,6 +102,24 @@ public:
 
 	std::optional<std::size_t> tooDeepAt() const { return m_tooDeepAt; }
 
+	// A CustomConverter's explanation of why it refused the text at this position.
+	struct Rejection
+	{
+		std::size_t at;
+		std::string_view typeName;
+		std::string reason;
+	};
+
+	// Only the furthest one is kept, the first of equals. It is held here rather than in the
+	// node, because close() erases a failed element from a list that is otherwise valid.
+	void reject(std::size_t at, std::string reason)
+	{
+		if (! m_rejection || at > m_rejection->at)
+			m_rejection = Rejection { at, m_current->m_typeName, std::move(reason) };
+	}
+
+	const std::optional<Rejection>& rejection() const { return m_rejection; }
+
 	template <typename T>
 	void open(std::size_t at)
 	{
@@ -183,6 +201,7 @@ private:
 	std::size_t m_maxDepth;
 	std::size_t m_depth = 0;
 	std::optional<std::size_t> m_tooDeepAt;
+	std::optional<Rejection> m_rejection;
 };
 
 // ---- Rules: one per type, defined by grammar<T, Separator, Top>() ----
@@ -255,12 +274,18 @@ auto scalar()
 			},
 			std::string("Wrong CustomConverter signature for ") + std::string(typeName<T>));
 
-		const auto convert = [](std::string_view s) -> std::optional<T> {
-			if (auto parsed = CustomConverter<T>::fromString(s))
-				return std::move(*parsed);
-			return std::nullopt;
+		const auto convert = [](auto& context) {
+			const auto& range = bp::_attr(context);
+			if (auto value = CustomConverter<T>::fromString(std::string_view(range.begin(), range.end())))
+				bp::_val(context) = std::move(*value);
+			else
+			{
+				Tree& tree = bp::_globals(context);
+				tree.reject(tree.offset(range.begin()), std::move(value.error()));
+				bp::_pass(context) = false;
+			}
 		};
-		return token<Separator>(bp::raw[word() >> -(*spaces() >> group)][converting(convert)]);
+		return token<Separator>(bp::raw[word() >> -(*spaces() >> group)][convert]);
 	}
 	else if constexpr (std::same_as<T, std::string>)
 		return token<Separator>(quoted());
@@ -553,6 +578,10 @@ std::expected<Parsed<T>, ParseError> parse(std::string_view input)
 		found.empty() ? std::string("end of input") : std::format("'{}'", found));
 	for (ParseNode::Ref n = failed; n->parent(); n = n->parent())
 		message += std::format("\n  in {} of {}", n->componentName(), n->parent()->typeName());
+
+	// A rejection short of the failure was backtracked over and is not the cause.
+	if (const auto& rejection = tree.rejection(); rejection && rejection->at >= offset)
+		message += std::format("\n  {} rejected it: {}", rejection->typeName, rejection->reason);
 
 	return std::unexpected(ParseError { std::move(message), offset, std::move(root) });
 }

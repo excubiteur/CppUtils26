@@ -172,3 +172,15 @@ target_include_directories(StringConverter26Tutorial PRIVATE src/Reuse/include  
 target_link_libraries(StringConverter26Tutorial boost::boost  )
 target_compile_options(StringConverter26Tutorial PRIVATE -Wall -Wextra)
 add_test(NAME StringConverter26Tutorial COMMAND StringConverter26Tutorial)
+
+add_executable(PropertyInitDemo
+    src/Examples/PropertyInitDemo.cpp
+)
+
+target_include_directories(PropertyInitDemo PRIVATE
+    src/Reuse/include    
+)
+
+target_link_libraries(PropertyInitDemo
+    boost::boost  
+)
