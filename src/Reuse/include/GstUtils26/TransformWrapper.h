@@ -23,7 +23,7 @@
 #include <string_view>
 namespace GstUtils26 {
 
-namespace detail {
+namespace Private {
 consteval bool declaresFunction(std::meta::info type, std::string_view name) {
   using namespace std::meta;
   for (info m : members_of(type, access_context::unchecked()))
@@ -32,12 +32,12 @@ consteval bool declaresFunction(std::meta::info type, std::string_view name) {
       return true;
   return false;
 }
-}  // namespace detail
+}  // namespace Private
 
 // A function with a vfunc's name but the wrong signature (or access) would
 // otherwise be silently ignored.
 #define GSTUTILS26_CHECK(fn, Concept)                                  \
-  static_assert(!detail::declaresFunction(^^T, #fn) || Concept<T>,     \
+  static_assert(!Private::declaresFunction(^^T, #fn) || Concept<T>,     \
                 #fn " is declared but is private or has the wrong signature")
 
 template <typename T>

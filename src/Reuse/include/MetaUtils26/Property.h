@@ -200,7 +200,7 @@ struct PropertyEntry {
   using Def = DefT;
 };
 
-namespace detail {
+namespace Private {
 
 template <auto Tag>
 inline constexpr const char* tagName =
@@ -301,9 +301,9 @@ consteval std::meta::info ReflectProperties() {
   return substitute(^^TypeList, entries);
 }
 
-}  // namespace detail
+}  // namespace Private
 
 template <typename T>
-using Properties = typename[:detail::ReflectProperties<T>():];
+using Properties = typename[:Private::ReflectProperties<T>():];
 
 }  // namespace MetaUtils26

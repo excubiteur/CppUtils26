@@ -52,7 +52,7 @@
 
 namespace SafeArray26 {
 
-namespace detail {
+namespace Private {
 
 template <class T>
 using remove_cvref_t = std::remove_cvref_t<T>;
@@ -310,7 +310,7 @@ template <class T, class... Blocks>
 inline constexpr std::size_t type_block_index_v =
     type_block_index_impl<T, 0, Blocks...>();
 
-}  // namespace detail
+}  // namespace Private
 
 // -----------------------------------------------------------------------------
 // Data
@@ -323,7 +323,7 @@ inline constexpr std::size_t type_block_index_v =
 template <class... Blocks>
 class Data {
   static_assert(
-      detail::are_unique_v<typename Blocks::set_type...>,
+      Private::are_unique_v<typename Blocks::set_type...>,
       "Each index-set type may identify only one initialization block");
 
  public:
@@ -340,18 +340,18 @@ class Data {
   // The array value types are obtained from the AbstractSafeArray types, so
   // callers can use ordinary nested braced initializers without make_row().
   template <class Set, class... Arrays>
-    requires detail::is_base_set_v<Set> && (sizeof...(Arrays) > 0) &&
-             (detail::is_array_over_set_v<Arrays, Set> && ...) &&
-             detail::are_unique_v<Arrays...> &&
-             (detail::matching_type_count_v<Set, Blocks...> == 0)
+    requires Private::is_base_set_v<Set> && (sizeof...(Arrays) > 0) &&
+             (Private::is_array_over_set_v<Arrays, Set> && ...) &&
+             Private::are_unique_v<Arrays...> &&
+             (Private::matching_type_count_v<Set, Blocks...> == 0)
   [[nodiscard]] auto init(
       std::initializer_list<
           std::tuple<std::string,
-                     typename detail::safe_array_traits<Arrays>::value_type...>>
+                     typename Private::safe_array_traits<Arrays>::value_type...>>
           input) const {
     using Row =
         std::tuple<std::string,
-                   typename detail::safe_array_traits<Arrays>::value_type...>;
+                   typename Private::safe_array_traits<Arrays>::value_type...>;
 
     std::vector<Row> rows(input);
     return init_rows<Set, Arrays...>(std::move(rows));
@@ -360,13 +360,13 @@ class Data {
   // Add a decision variable over index sets already in this Data. Its columns
   // are created in the solver, which must outlive the returned Data.
   template <class Var>
-    requires detail::is_indexed_var<Var>::value &&
-             (detail::matching_type_count_v<Var, Blocks...> == 0)
+    requires Private::is_indexed_var<Var>::value &&
+             (Private::matching_type_count_v<Var, Blocks...> == 0)
   [[nodiscard]] auto declare(SolverColumns& solver) const {
     auto object = make_var<Var>(
         solver, static_cast<typename Var::index_sets_type*>(nullptr));
 
-    using Stored = detail::stored_var<Var>;
+    using Stored = Private::stored_var<Var>;
     return Data<Blocks..., Stored>{
         std::tuple_cat(m_blocks, std::tuple<Stored>{Stored{std::move(object)}})};
   }
@@ -374,30 +374,30 @@ class Data {
   // Retrieve an index set, safe array or variable directly by its concrete type.
   // The type must occur in exactly one initialized block.
   template <class T>
-    requires(detail::matching_type_count_v<T, Blocks...> == 1)
+    requires(Private::matching_type_count_v<T, Blocks...> == 1)
   [[nodiscard]] const T& get() const {
-    constexpr auto i = detail::type_block_index_v<T, Blocks...>;
+    constexpr auto i = Private::type_block_index_v<T, Blocks...>;
     return std::get<i>(m_blocks).template get<T>();
   }
 
   template <class T>
-    requires(detail::matching_type_count_v<T, Blocks...> == 1)
+    requires(Private::matching_type_count_v<T, Blocks...> == 1)
   [[nodiscard]] T& get() {
-    constexpr auto i = detail::type_block_index_v<T, Blocks...>;
+    constexpr auto i = Private::type_block_index_v<T, Blocks...>;
     return std::get<i>(m_blocks).template get<T>();
   }
 
   // Return the zero-based row position associated with an external key.
   template <class Set, class Key>
-    requires(detail::matching_type_count_v<Set, Blocks...> == 1)
+    requires(Private::matching_type_count_v<Set, Blocks...> == 1)
   [[nodiscard]] std::size_t position(const Key& key) const {
-    constexpr auto i = detail::type_block_index_v<Set, Blocks...>;
+    constexpr auto i = Private::type_block_index_v<Set, Blocks...>;
     return std::get<i>(m_blocks).position(key);
   }
 
   // Return the index-set value corresponding to an external key.
   template <class Set, class Key>
-    requires(detail::matching_type_count_v<Set, Blocks...> == 1)
+    requires(Private::matching_type_count_v<Set, Blocks...> == 1)
   [[nodiscard]] auto index(const Key& key) const {
     const auto p = position<Set>(key);
     const auto& index_set = get<Set>();
@@ -410,9 +410,9 @@ class Data {
   }
 
   template <class Set, class Key>
-    requires(detail::matching_type_count_v<Set, Blocks...> == 1)
+    requires(Private::matching_type_count_v<Set, Blocks...> == 1)
   [[nodiscard]] bool contains(const Key& key) const {
-    constexpr auto i = detail::type_block_index_v<Set, Blocks...>;
+    constexpr auto i = Private::type_block_index_v<Set, Blocks...>;
     const auto& keys = std::get<i>(m_blocks).keys;
 
     return std::any_of(keys.begin(), keys.end(), [&](const auto& stored_key) {
@@ -421,7 +421,7 @@ class Data {
   }
 
   template <class Set>
-    requires(detail::matching_type_count_v<Set, Blocks...> == 1)
+    requires(Private::matching_type_count_v<Set, Blocks...> == 1)
   [[nodiscard]] std::size_t size() const {
     return get<Set>().cardinality();
   }
@@ -429,15 +429,15 @@ class Data {
   // Convenience access when both the set and array types are useful at the
   // call site. In most cases get<Array>() is shorter.
   template <class Set, class Array>
-    requires(detail::matching_type_count_v<Set, Blocks...> == 1) &&
-            detail::is_array_over_set_v<Array, Set>
+    requires(Private::matching_type_count_v<Set, Blocks...> == 1) &&
+            Private::is_array_over_set_v<Array, Set>
   [[nodiscard]] const Array& array() const {
     return get<Array>();
   }
 
   template <class Set, class Array>
-    requires(detail::matching_type_count_v<Set, Blocks...> == 1) &&
-            detail::is_array_over_set_v<Array, Set>
+    requires(Private::matching_type_count_v<Set, Blocks...> == 1) &&
+            Private::is_array_over_set_v<Array, Set>
   [[nodiscard]] Array& array() {
     return get<Array>();
   }
@@ -456,8 +456,8 @@ class Data {
   template <class Set, class... Arrays, class Key, class... Values>
   [[nodiscard]] auto init_rows(
       std::vector<std::tuple<Key, Values...>> rows) const {
-    using Block = detail::initialized_block<Set, Arrays...>;
-    using Stored = detail::stored_block<Block, Key>;
+    using Block = Private::initialized_block<Set, Arrays...>;
+    using Stored = Private::stored_block<Block, Key>;
 
     static_assert(sizeof...(Values) == sizeof...(Arrays),
                   "Each row must contain one key and one value per array");

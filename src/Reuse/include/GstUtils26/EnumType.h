@@ -20,7 +20,7 @@
 
 namespace GstUtils26 {
 
-namespace detail {
+namespace Private {
 
 consteval const char* gtypeName(std::meta::info type) {
   std::string name = "GstUtils26-";
@@ -39,7 +39,7 @@ consteval const char* nickName(std::meta::info enumerator) {
   return std::define_static_string(name);
 }
 
-}  // namespace detail
+}  // namespace Private
 
 template <typename E>
   requires std::is_enum_v<E>
@@ -57,11 +57,11 @@ GType enumType() {
                       std::meta::enumerators_of(^^E))) {
       static constexpr const char* name = std::define_static_string(
           std::meta::identifier_of(e));
-      static constexpr const char* nick = detail::nickName(e);
+      static constexpr const char* nick = Private::nickName(e);
       values.push_back({static_cast<gint>([:e:]), name, nick});
     }
     values.push_back({0, nullptr, nullptr});
-    static constexpr const char* typeName = detail::gtypeName(^^E);
+    static constexpr const char* typeName = Private::gtypeName(^^E);
     return g_enum_register_static(typeName, values.data());
   }();
   return type;

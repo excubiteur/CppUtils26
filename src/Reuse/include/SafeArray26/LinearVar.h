@@ -44,7 +44,7 @@ class IndexedLinearVarBase {
 template <MetaUtils26::FixedString UniqueName>
 struct LinearModel {};
 
-namespace detail {
+namespace Private {
 template <class T>
 concept Arithmetic = std::is_arithmetic_v<std::remove_cvref_t<T>>;
 
@@ -58,7 +58,7 @@ template <class Index, class Set>
     return std::addressof(owner) == static_cast<const Owner*>(expected);
   }
 }
-}  // namespace detail
+}  // namespace Private
 
 // Typed view of a block of solver columns. A LinearVar is a (variable, index
 // tuple, scalar coefficient) term; assigning an expression writes its
@@ -97,12 +97,12 @@ class IndexedLinearVar : public IndexedLinearVarBase {
              m_owner->linear_position(m_indices);
     }
 
-    template <detail::Arithmetic Scalar>
+    template <Private::Arithmetic Scalar>
     friend LinearVar operator*(Scalar scalar, LinearVar term) {
       term.m_coefficient *= static_cast<CoefficientType>(scalar);
       return term;
     }
-    template <detail::Arithmetic Scalar>
+    template <Private::Arithmetic Scalar>
     friend LinearVar operator*(LinearVar term, Scalar scalar) {
       return static_cast<CoefficientType>(scalar) * std::move(term);
     }
@@ -218,7 +218,7 @@ class IndexedLinearVar : public IndexedLinearVarBase {
     auto append = [&]<std::size_t K>() {
       const auto& index = std::get<K>(indices);
       const auto* set = std::get<K>(m_sets);
-      if (!detail::belongs_to(index, set))
+      if (!Private::belongs_to(index, set))
         throw std::invalid_argument("Index belongs to a different index set.");
       const auto position = index.position();
       if (position >= m_cardinalities[K])

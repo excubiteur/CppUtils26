@@ -62,7 +62,7 @@ T defaultAs(const D& value) {
     return static_cast<T>(value);
 }
 
-namespace detail {
+namespace Private {
 template <typename T, typename Make, typename Desc>
 GParamSpec* numeric(Make make, const gchar* name, const gchar* nick,
                     const gchar* blurb, const Desc& desc, GParamFlags flags) {
@@ -77,11 +77,11 @@ GParamSpec* numeric(Make make, const gchar* name, const gchar* nick,
                 std::numeric_limits<T>::max(), fallback, flags);
   }
 }
-}  // namespace detail
+}  // namespace Private
 
 template <typename T, auto desc>
 GParamSpec* paramSpec(const gchar* name, GParamFlags flags) {
-  using detail::numeric;
+  using Private::numeric;
   const gchar* nick = name;
   const gchar* blurb = name;
   if constexpr (requires { desc.nick; }) {
