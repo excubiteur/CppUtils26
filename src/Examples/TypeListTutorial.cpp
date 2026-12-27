@@ -336,15 +336,16 @@ static_assert(same_as<NoBiggerThan<Numbers, 4>, TypeList<char, int, float>>);
 // ===========================================================================
 //
 // Property.h is a separate MetaUtils26 feature: it uses C++26 reflection to
-// find annotated data members. It returns its result as a TypeList, so
+// find annotated members. It returns its result as a TypeList, so
 // everything in Part 1 applies to that result.
 //
 // From Property.h:
-//   GetterSetter<"n">, Getter<"n">, Setter<"n">
-//       annotations that mark a member as a property
-//   ExtractPointersToAnnotatedDataMembers<T>
-//       a TypeList with one element M per annotation, where
-//       M::value is the member pointer and M::annotation is the annotation
+//   GetterSetter<"n">, Getter<"n">, Setter<"n">, SetterOnly<"n">
+//       annotations that mark a member as a property. Setter needs a
+//       matching Getter; use SetterOnly for a write-only property
+//   Properties<T>
+//       a TypeList with one element P per property name, where P::Name is
+//       the name and P::Def reads and writes it (get, set, readable, writable)
 //
 // It is used in GstUtils26 to support the writing of gstreamer plugin
 // transform elements as C++ classes.
@@ -362,35 +363,33 @@ struct Person {
   [[= GetterSetter<"Age">]] int age;
   [[= Getter<"Score">]] int score;
   int height;  // unannotated, so not in the list
-  [[= Setter<"Weight">]] float weight;
+  [[= SetterOnly<"Weight">]] float weight;
 };
 
-// One PointerToAnnotatedDataMember per annotation, in declaration order
-using Members = ExtractPointersToAnnotatedDataMembers<Person>;
-static_assert(Members::size == 3);
+// One entry per property name, in declaration order
+using Props = Properties<Person>;
+static_assert(Props::size == 3);
 
 // Keep only the writable ones, then collect their names
-using Writable = Members::FilterWithCallableReturningMetaBool<
-    []<typename M>(M) {
-      return MetaValue<decltype(M::annotation)::settable>{};
+using Writable = Props::FilterWithCallableReturningMetaBool<
+    []<typename P>(P) {
+      return MetaBool<P::Def::writable>{};
     }>;
 static_assert(Writable::size == 2);
 
-static constexpr auto& writableNames =
-    Writable::TransformToCallableReturnType<[]<typename M>(M) {
-      return MetaString<decltype(M::annotation)::type::Name>{};
-    }>
-        ::CopyParamsTo<GetValuesFromTypes>
-        ::cast<std::string_view>;
+static constexpr auto writableNames =
+    []<typename... Ps>(TypeList<Ps...>) {
+      return std::array{std::string_view(Ps::Name)...};
+    }(Writable{});
 static_assert(writableNames[0] == "Age" && writableNames[1] == "Weight");
 
 void members() {
   Person p{.age = 10, .score = 99, .height = 180, .weight = 70.f};
 
-  // value is the member pointer, so p.*M::value reads the member
-  Members::DoForEach([&p]<typename M>(M) {
-    std::println("{} = {}", decltype(M::annotation)::type::Name.data,
-                 p.*M::value);
+  // Def::get reads a property; write-only ones are skipped
+  Props::DoForEach([&p]<typename P>(P) {
+    if constexpr (P::Def::readable)
+      std::println("{} = {}", P::Name, P::Def::get(p));
   });
 }
 

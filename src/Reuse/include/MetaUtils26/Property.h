@@ -14,13 +14,10 @@
 #include <MetaUtils26/FixedString.h>
 #include <MetaUtils26/GetterSetter.h>
 #include <MetaUtils26/TypeList.h>
-#include "MetaUtils26/MiscTraits.h"
 
 #include <algorithm>
-#include <array>
 #include <meta>
 #include <string_view>
-#include <type_traits>
 #include <vector>
 
 namespace MetaUtils26 {
@@ -77,116 +74,6 @@ static constexpr auto Setter = SetterTag<name>{};
 
 template <FixedString name, auto PropertyInfo = NullPropertyInfo{}>
 static constexpr auto SetterOnly = SetterOnlyTag<name, PropertyInfo>{};
-
-template <auto DataMember, auto Annotation>
-  requires std::is_member_object_pointer_v<decltype(DataMember)>
-struct PointerToAnnotatedDataMember {
-  static constexpr auto value = DataMember;
-  static constexpr auto annotation = Annotation;
-};
-
-template <typename T>
-consteval auto ExtractPointersToAnnotatedDataMembersImpl() {
-  using namespace std::meta;
-
-  // Obtain all non-static data members.
-  static constexpr auto members = std::define_static_array(
-      std::meta::nonstatic_data_members_of(^^T, access_context::unchecked()));
-
-  // Count all annotations.
-  constexpr std::size_t count = []() consteval {
-    std::size_t n = 0;
-
-    template for (constexpr auto member : members) { n += annotations_of(member).size(); }
-
-    return n;
-  }();
-
-  // Generate template arguments.
-  static constexpr auto args = []() consteval {
-    std::array<info, count> result{};
-    std::size_t i = 0;
-
-    template for (constexpr auto member : members) {
-      template for (constexpr auto annotation : define_static_array(annotations_of(member))) {
-        constexpr auto pointer = &[:member:];
-
-        result[i++] = substitute(^^PointerToAnnotatedDataMember,
-                                 {
-                                     reflect_constant(pointer), constant_of(annotation)});
-      }
-    }
-
-    return result;
-  }();
-
-  constexpr auto result = substitute(^^MetaUtils26::TypeList, args);
-
-  return typename[:result:]{};
-}
-
-template <typename T>
-using ExtractPointersToAnnotatedDataMembers =
-    decltype(ExtractPointersToAnnotatedDataMembersImpl<T>());
-
-template <typename T>
-concept IsPointerToAnnotatedDataMember = requires {
-  T::value;
-  T::annotation;
-  typename PointerToAnnotatedDataMember<T::value, T::annotation>;
-  { PointerToAnnotatedDataMember<T::value, T::annotation>{} } -> std::same_as<T>;
-};
-
-template <IsPointerToAnnotatedDataMember T>
-using MemberPointerValue = MetaUtils26::MetaValue<T::value>;
-
-template <IsPointerToAnnotatedDataMember T>
-auto GetPropValue(const auto* obj) {
-  return obj->*T::value;
-}
-
-template <IsPointerToAnnotatedDataMember T, typename U>
-void SetPropValue(auto* obj, U&& value) {
-  obj->*T::value = std::forward<U>(value);
-}
-
-template <typename T>
-using PredPointerToAnnotatedDataMember = boost::mp11::mp_bool<IsPointerToAnnotatedDataMember<T>>;
-
-template <typename T>
-concept IsListOfPointerToAnnotatedDataMember = requires {
-  typename T::template AllOf<PredPointerToAnnotatedDataMember>;
-  requires T::template AllOf<PredPointerToAnnotatedDataMember>::value;
-};
-
-template <IsListOfPointerToAnnotatedDataMember PropList>
-auto GetPropValue(const auto* p, size_t i) {
-  return PropList::WithRuntimeIndex(
-      i, [&]<typename PropTypeInfo>(PropTypeInfo) { return GetPropValue<PropTypeInfo>(p); });
-}
-
-template <IsListOfPointerToAnnotatedDataMember PropList, typename T>
-void SetPropValue(auto* p, size_t i, T&& val) {
-  PropList::WithRuntimeIndex(i, [&]<typename PropTypeInfo>(PropTypeInfo) {
-    SetPropValue<PropTypeInfo>(p, std::forward<T>(val));
-  });
-}
-
-template <IsPointerToAnnotatedDataMember T>
-using PropertyDataType =
-    MetaUtils26::DataMemberType<std::decay_t<decltype(MemberPointerValue<T>::value)>>;
-
-template <IsPointerToAnnotatedDataMember T>
-static constexpr auto PropertyName = static_cast<const char*>(decltype(T::annotation)::type::Name);
-
-template <IsPointerToAnnotatedDataMember T>
-static constexpr auto PropertyInfo = decltype(T::annotation)::propertyInfo;
-
-template <IsPointerToAnnotatedDataMember T>
-static constexpr auto IsGettable = decltype(T::annotation)::gettable;
-
-template <IsPointerToAnnotatedDataMember T>
-static constexpr auto IsSettable = decltype(T::annotation)::settable;
 
 // ------------------------------------------------------------
 // Properties: annotated data members and member functions,

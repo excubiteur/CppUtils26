@@ -22,7 +22,4 @@ struct MemberPointerTraits<T C::*> {
   using class_type = C;
 };
 
-template <typename T>
-using DataMemberType = typename MemberPointerTraits<T>::member_type;
-
 }  // namespace MetaUtils26
