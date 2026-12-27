@@ -1,3 +1,4 @@
+#pragma once
 /*
  * Copyright © 2026 Frederick Koh
  *
@@ -9,8 +10,6 @@
  *
  * See https://unlicense.org/ for the full license text.
  */
-
-#pragma once
 
 #include <MetaUtils26/FindFunction.h>
 #include <NvUtils26/DataType.h>
