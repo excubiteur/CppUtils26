@@ -40,7 +40,7 @@ namespace Private
 {
 
 namespace bp = boost::parser;
-using namespace concepts;
+using namespace Concepts;
 
 inline constexpr std::string_view whitespace = " \t\r\n\f\v";
 

@@ -15,12 +15,12 @@
 
 namespace MetaUtils26 {
 
-// boost::mp11::mp_similar only works on templates with only type arguments
-// C++ 26 reflection works around this
-template <typename T, typename U>
-static constexpr auto InstancesOfSameTemplate =
-    std::meta::has_template_arguments(^^T) &&
-    std::meta::has_template_arguments(^^U) &&
-    std::meta::template_of(^^T) == std::meta::template_of(^^U);
+// True if type is a specialization of the class template primary.
+// Unlike boost::mp11::mp_similar, this also works with non-type arguments.
+consteval bool Specializes(std::meta::info type, std::meta::info primary) {
+  type = std::meta::dealias(type);
+  return std::meta::has_template_arguments(type) &&
+         std::meta::template_of(type) == primary;
+}
 
 }  // namespace MetaUtils26

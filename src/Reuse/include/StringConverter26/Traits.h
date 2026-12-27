@@ -11,6 +11,8 @@
  * See https://unlicense.org/ for the full license text.
  */
 
+#include <MetaUtils26/TemplateTraits.h>
+
 #include <array>
 #include <concepts>
 #include <expected>
@@ -38,34 +40,30 @@ namespace StringConverter26
 template <typename T>
 struct CustomConverter;
 
-namespace concepts
+namespace Concepts
 {
 
-consteval bool specialises(std::meta::info type, std::meta::info primary)
-{
-	type = std::meta::dealias(type);
-	return std::meta::has_template_arguments(type) && std::meta::template_of(type) == primary;
-}
+using MetaUtils26::Specializes;
 
 template <typename T>
 concept Customised = requires { sizeof(CustomConverter<T>); };
 
 template <typename T>
-concept Vector = specialises(^^T, ^^std::vector);
+concept Vector = Specializes(^^T, ^^std::vector);
 template <typename T>
-concept Span = specialises(^^T, ^^std::span);
+concept Span = Specializes(^^T, ^^std::span);
 template <typename T>
-concept Array = specialises(^^T, ^^std::array);
+concept Array = Specializes(^^T, ^^std::array);
 template <typename T>
-concept Pair = specialises(^^T, ^^std::pair);
+concept Pair = Specializes(^^T, ^^std::pair);
 template <typename T>
-concept Tuple = specialises(^^T, ^^std::tuple);
+concept Tuple = Specializes(^^T, ^^std::tuple);
 template <typename T>
-concept Optional = specialises(^^T, ^^std::optional);
+concept Optional = Specializes(^^T, ^^std::optional);
 template <typename T>
-concept Indirect = specialises(^^T, ^^std::indirect);
+concept Indirect = Specializes(^^T, ^^std::indirect);
 template <typename T>
-concept Variant = specialises(^^T, ^^std::variant);
+concept Variant = Specializes(^^T, ^^std::variant);
 
 template <typename T>
 concept PlainStruct
@@ -75,7 +73,7 @@ template <typename T>
 concept Container = ! Customised<T>
 	&& (Vector<T> || Array<T> || Pair<T> || Tuple<T> || Optional<T> || Variant<T> || Indirect<T> || PlainStruct<T>);
 
-} // namespace concepts
+} // namespace Concepts
 
 namespace Private
 {

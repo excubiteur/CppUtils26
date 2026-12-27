@@ -123,21 +123,21 @@ struct ConstExprPixelChannelType {
 
 template <typename T>
 concept IsFixedWidth =
-    MetaUtils26::InstancesOfSameTemplate<ConstExprWidth<0>, T>;
+    MetaUtils26::Specializes(^^T, ^^ConstExprWidth);
 
 template <typename T>
 concept IsWidth = IsFixedWidth<T> || std::same_as<Width, T>;
 
 template <typename T>
 concept IsFixedHeight =
-    MetaUtils26::InstancesOfSameTemplate<ConstExprHeight<0>, T>;
+    MetaUtils26::Specializes(^^T, ^^ConstExprHeight);
 
 template <typename T>
 concept IsHeight = IsFixedHeight<T> || std::same_as<Height, T>;
 
 template <typename T>
 concept IsFixedStrideInBytes =
-    MetaUtils26::InstancesOfSameTemplate<ConstExprStrideInBytes<0>, T>;
+    MetaUtils26::Specializes(^^T, ^^ConstExprStrideInBytes);
 
 template <typename T>
 concept IsStrideInBytes =
@@ -145,7 +145,7 @@ concept IsStrideInBytes =
 
 template <typename T>
 concept IsFixedChannels =
-    MetaUtils26::InstancesOfSameTemplate<ConstExprChannels<Channels::C1>, T>;
+    MetaUtils26::Specializes(^^T, ^^ConstExprChannels);
 
 template <typename T>
 concept IsChannels = IsFixedChannels<T> || std::same_as<Channels, T>;
@@ -169,6 +169,17 @@ constexpr auto GetStrideInBytesValue(std::convertible_to<std::size_t> auto v) {
 }
 
 template <std::uint16_t V>
+constexpr auto GetWidthValue(ConstExprWidth<V>) {
+  return V;
+}
+
+constexpr auto GetWidthValue(const Width& width) { return width.value; }
+
+constexpr auto GetWidthValue(std::convertible_to<std::uint16_t> auto v) {
+  return static_cast<std::uint16_t>(v);
+}
+
+template <std::uint16_t V>
 constexpr auto GetHeightValue(ConstExprHeight<V>) {
   return V;
 }
@@ -185,9 +196,7 @@ template <auto V>
   requires(std::convertible_to<decltype(V), std::uint16_t> ||
            IsWidth<decltype(V)>)
 static constexpr auto FixedWidth =
-    ConstExprWidth<IsFixedWidth<decltype(V)> ? decltype(V)::value
-                   : IsWidth<decltype(V)>    ? V.value
-                                             : V>{};
+    ConstExprWidth<TypedValuesPrivate::GetWidthValue(V)>{};
 
 template <auto V>
   requires(std::convertible_to<decltype(V), std::uint16_t> ||
