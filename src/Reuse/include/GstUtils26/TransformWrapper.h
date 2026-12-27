@@ -150,8 +150,7 @@ class TransformWrapper {
 
   static void getProperty(GObject* object, guint prop_id, GValue* value,
                           GParamSpec* pspec) {
-    boost::mp11::mp_with_index<PropList::size>(prop_id - 1, [&](auto i) {
-      using P = typename PropList::template GetItem<i>;
+    PropList::WithRuntimeIndex(prop_id - 1, [&]<typename P>(P) {
       if constexpr (P::Def::readable)
         GAny{value} = P::Def::get(*getTransformPtr(object));
     });
@@ -159,8 +158,7 @@ class TransformWrapper {
 
   static void setProperty(GObject* object, guint prop_id, const GValue* value,
                           GParamSpec* pspec) {
-    boost::mp11::mp_with_index<PropList::size>(prop_id - 1, [&](auto i) {
-      using P = typename PropList::template GetItem<i>;
+    PropList::WithRuntimeIndex(prop_id - 1, [&]<typename P>(P) {
       using Def = typename P::Def;
       if constexpr (Def::writable)
         Def::set(*getTransformPtr(object),
