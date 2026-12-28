@@ -91,7 +91,7 @@ endfunction()
 
 function(add_partitioned_module_library name)
     file(GLOB units CONFIGURE_DEPENDS ${MODULE_DIR}/${name}/*.cppm)
-    list(FILTER units EXCLUDE REGEX "(Highs|Scip)Columns\\.cppm$")
+    list(FILTER units EXCLUDE REGEX "((Highs|Scip)Columns|NvUtils26/Surface)\\.cppm$")
     add_module_library(${name} ${units})
 endfunction()
 
@@ -195,6 +195,14 @@ foreach(lib nvdsgst_meta nvds_meta nvbufsurface nvbufsurftransform)
     list(APPEND DEEPSTREAM_LIBRARIES ${DEEPSTREAM_${lib}})
 endforeach()
 
+add_module_library(NvUtils26Surface ${MODULE_DIR}/NvUtils26/Surface.cppm)
+target_include_directories(NvUtils26Surface SYSTEM PUBLIC
+        ${DEEPSTREAM_INCLUDE_DIR})
+target_link_libraries(NvUtils26Surface PUBLIC
+        NvUtils26
+        ${DEEPSTREAM_nvbufsurface}
+        ${DEEPSTREAM_nvbufsurftransform})
+
 add_gstutils26_plugin(GstDsExample nvdsgst_dsexample
         src/Examples/GstUtils26/gstdsexample.cpp)
 target_include_directories(GstDsExample SYSTEM PRIVATE
@@ -202,7 +210,7 @@ target_include_directories(GstDsExample SYSTEM PRIVATE
 target_link_libraries(GstDsExample PRIVATE
         PkgConfig::GSTVIDEO
         ${DEEPSTREAM_LIBRARIES}
-        NvUtils26)
+        NvUtils26Surface)
 target_compile_definitions(GstDsExample PRIVATE DS_VERSION="4.0.1")
 set_property(TARGET GstDsExample APPEND PROPERTY
         INSTALL_RPATH ${DEEPSTREAM_DIR}/lib)

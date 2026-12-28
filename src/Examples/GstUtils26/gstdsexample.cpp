@@ -30,12 +30,11 @@
 
 #include "gstnvdsmeta.h"
 #include "nvbufsurface.h"
-#include "nvbufsurftransform.h"
 
 import std;
 import GstUtils26;
 import MetaUtils26;
-import NvUtils26;
+import NvUtils26.Surface;
 
 using namespace GstUtils26;
 using ImageUtils26::Height;
@@ -62,14 +61,13 @@ using Handle = std::unique_ptr<T, Deleter<Free>>;
 using CudaStream =
     Handle<std::remove_pointer_t<cudaStream_t>, cudaStreamDestroy>;
 using HostBuffer = Handle<void, cudaFreeHost>;
-using Surface = Handle<NvBufSurface, NvBufSurfaceDestroy>;
 
 constexpr auto C3 = ImageUtils26::Channels::C3;
 constexpr auto C4 = ImageUtils26::Channels::C4;
 
 // Sizes are known only at run time: they come from properties and surfaces
 using BgrImage = NvUtils26::HostImageBuffer<std::uint8_t, C3>;
-using PitchedBytes = NvUtils26::HostStridedDataBuffer<std::uint8_t>;
+using PitchedBytes = NvUtils26::MappedSurface::Pixels;
 
 // Drop alpha and the row padding, and swap red and blue
 void rgbaToBgr(const PitchedBytes& rgba, const BgrImage& bgr) {
@@ -133,13 +131,6 @@ std::expected<CudaStream, std::string> makeStream() {
   });
 }
 
-std::expected<Surface, std::string> makeSurface(NvBufSurfaceCreateParams params) {
-  NvBufSurface* surface = nullptr;
-  if (NvBufSurfaceCreate(&surface, 1, &params) != 0)
-    return std::unexpected{"Could not allocate internal surface"};
-  return Surface{surface};
-}
-
 std::expected<HostBuffer, std::string> makeHostBuffer(std::size_t size) {
   void* memory = nullptr;
   return NvUtils26::checkResult(cudaMallocHost(&memory, size)).transform([&] {
@@ -195,7 +186,7 @@ class DsExample
 
   // ---- resources: released in reverse order of declaration ----
   CudaStream stream_;
-  Surface interBuf_;
+  std::optional<NvUtils26::RgbaSurface> interBuf_;
   HostBuffer rgb_;
   std::optional<BgrImage> image_;  // view of rgb_
 
@@ -219,17 +210,8 @@ class DsExample
   }
 
   gboolean start() {
-    NvBufSurfaceCreateParams create{};
-    create.gpuId = gpuId_;
-    create.width = width_;
-    create.height = height_;
-    create.colorFormat = NVBUF_COLOR_FORMAT_RGBA;
-    create.layout = NVBUF_LAYOUT_PITCH;
-#ifdef __aarch64__
-    create.memType = NVBUF_MEM_DEFAULT;
-#else
-    create.memType = NVBUF_MEM_CUDA_UNIFIED;
-#endif
+    const Width width{static_cast<std::uint16_t>(width_)};
+    const Height height{static_cast<std::uint16_t>(height_)};
     const std::size_t size =
         std::size_t{RgbBytesPerPixel} * width_ * height_;
 
@@ -238,7 +220,9 @@ class DsExample
           return NvUtils26::checkResult(cudaSetDevice(gpuId_));
         })
             .Append([] { return makeStream(); })
-            .Append([&] { return makeSurface(create); })
+            .Append([&] {
+              return NvUtils26::RgbaSurface::create(width, height, gpuId_);
+            })
             .Append([&] { return makeHostBuffer(size); });
     if (!made) {
       GST_ERROR_OBJECT(element(), "%s", made.error().c_str());
@@ -252,8 +236,7 @@ class DsExample
     rgb_ = std::move(rgb);
     image_.emplace(
         std::span{static_cast<std::uint8_t*>(rgb_.get()), size}, C3,
-        Width{static_cast<std::uint16_t>(width_)},
-        Height{static_cast<std::uint16_t>(height_)});
+        width, height);
     return TRUE;
   }
 
@@ -282,7 +265,8 @@ class DsExample
     NvBufSurface* surface = map.surface();
     GST_DEBUG_OBJECT(element(), "Processing Frame %" G_GUINT64_FORMAT,
                      frameNum_);
-    if (!onOurGpu(*surface)) return GST_FLOW_ERROR;
+    const NvUtils26::SurfaceBatch input{*surface};
+    if (!onOurGpu(input)) return GST_FLOW_ERROR;
 
     NvDsBatchMeta* batch = gst_buffer_get_nvds_batch_meta(buffer);
     if (!batch) {
@@ -290,26 +274,24 @@ class DsExample
                         ("NvDsBatchMeta not found for input buffer."), (NULL));
       return GST_FLOW_ERROR;
     }
-    return fullFrame_ ? processFrames(*surface, *batch)
-                      : processObjects(*surface, *batch);
+    return fullFrame_ ? processFrames(input, *batch)
+                      : processObjects(input, *batch);
   }
 
  private:
-  bool onOurGpu(const NvBufSurface& surface) {
-    const bool deviceMemory = surface.memType == NVBUF_MEM_DEFAULT ||
-                              surface.memType == NVBUF_MEM_CUDA_DEVICE;
-    if (!deviceMemory || surface.gpuId == gpuId_) return true;
+  bool onOurGpu(const NvUtils26::SurfaceBatch& surface) {
+    if (!surface.isDeviceMemory() || surface.gpuId() == gpuId_) return true;
     GST_ELEMENT_ERROR(
         element(), RESOURCE, FAILED,
         ("Input surface gpu-id doesnt match with configured gpu-id for "
          "element, please allocate input using unified memory, or use same "
          "gpu-ids"),
-        ("surface-gpu-id=%d,%s-gpu-id=%d", surface.gpuId,
+        ("surface-gpu-id=%u,%s-gpu-id=%u", surface.gpuId(),
          GST_ELEMENT_NAME(element()), gpuId_));
     return false;
   }
 
-  GstFlowReturn processFrames(NvBufSurface& surface, NvDsBatchMeta& batch) {
+  GstFlowReturn processFrames(const NvUtils26::SurfaceBatch& surface, NvDsBatchMeta& batch) {
     unsigned index = 0;
     for (auto* l = batch.frame_meta_list; l; l = l->next, ++index) {
       auto* frame = static_cast<NvDsFrameMeta*>(l->data);
@@ -324,7 +306,7 @@ class DsExample
     return GST_FLOW_OK;
   }
 
-  GstFlowReturn processObjects(NvBufSurface& surface, NvDsBatchMeta& batch) {
+  GstFlowReturn processObjects(const NvUtils26::SurfaceBatch& surface, NvDsBatchMeta& batch) {
     for (auto* f = batch.frame_meta_list; f; f = f->next) {
       auto* frame = static_cast<NvDsFrameMeta*>(f->data);
       for (auto* o = frame->obj_meta_list; o; o = o->next) {
@@ -341,17 +323,14 @@ class DsExample
   }
 
   // Crop and scale into image_, keeping the aspect ratio. Returns the scale.
-  std::optional<double> convert(const NvBufSurface& input, unsigned index,
+  std::optional<double> convert(const NvUtils26::SurfaceBatch& input,
+                                unsigned index,
                                 const NvOSD_RectParams& crop) {
     if (crop.width == 0 || crop.height == 0) {
       GST_ELEMENT_ERROR(element(), STREAM, FAILED,
                         ("crop rectangle dimensions are zero"), (NULL));
       return std::nullopt;
     }
-
-    NvBufSurface one = input;
-    one.numFilled = one.batchSize = 1;
-    one.surfaceList = &input.surfaceList[index];
 
     const int left = GST_ROUND_UP_2(static_cast<int>(crop.left));
     const int top = GST_ROUND_UP_2(static_cast<int>(crop.top));
@@ -367,19 +346,6 @@ class DsExample
     const unsigned destWidth = fitsWidth ? outWidth : wdest;
     const unsigned destHeight = fitsWidth ? hdest : outHeight;
 
-    NvBufSurfTransformConfigParams config{};
-    config.compute_mode = NvBufSurfTransformCompute_Default;
-    config.gpu_id = gpuId_;
-    config.cuda_stream = stream_.get();
-    if (const auto err = NvBufSurfTransformSetSessionParams(&config);
-        err != NvBufSurfTransformError_Success) {
-      GST_ELEMENT_ERROR(
-          element(), STREAM, FAILED,
-          ("NvBufSurfTransformSetSessionParams failed with error %d", err),
-          (NULL));
-      return std::nullopt;
-    }
-
     const double ratio = std::min(1.0 * destWidth / width,
                                   1.0 * destHeight / height);
 #ifdef __aarch64__
@@ -387,47 +353,30 @@ class DsExample
     if (ratio <= 1.0 / 16 || ratio >= 16.0) return std::nullopt;
 #endif
 
-    NvBufSurfTransformRect src{static_cast<unsigned>(top),
-                               static_cast<unsigned>(left),
-                               static_cast<unsigned>(width),
-                               static_cast<unsigned>(height)};
-    NvBufSurfTransformRect dst{0, 0, destWidth, destHeight};
-    NvBufSurfTransformParams params{};
-    params.src_rect = &src;
-    params.dst_rect = &dst;
-    params.transform_flag = NVBUFSURF_TRANSFORM_FILTER |
-                            NVBUFSURF_TRANSFORM_CROP_SRC |
-                            NVBUFSURF_TRANSFORM_CROP_DST;
-    params.transform_filter = NvBufSurfTransformInter_Default;
+    const NvUtils26::Region from{
+        static_cast<std::uint32_t>(left), static_cast<std::uint32_t>(top),
+        Width{static_cast<std::uint16_t>(width)},
+        Height{static_cast<std::uint16_t>(height)}};
+    const ImageUtils26::Size to{
+        Width{static_cast<std::uint16_t>(destWidth)},
+        Height{static_cast<std::uint16_t>(destHeight)}};
 
-    NvBufSurfaceMemSet(interBuf_.get(), 0, 0, 0);
-    if (const auto err = NvBufSurfTransform(&one, interBuf_.get(), &params);
-        err != NvBufSurfTransformError_Success) {
-      GST_ELEMENT_ERROR(
-          element(), STREAM, FAILED,
-          ("NvBufSurfTransform failed with error %d while converting buffer",
-           err),
-          (NULL));
+    const auto converted =
+        interBuf_->cropResize(input, index, from, to, stream_.get())
+            .and_then([&] { return interBuf_->map(); })
+            .transform([&](const NvUtils26::MappedSurface& mapped) {
+              rgbaToBgr(mapped.pixels(), *image_);
+            })
+#ifdef __aarch64__
+            // Placeholder for CUDA-EGL interop, as in the original
+            .and_then([&] { return interBuf_->touchEglImage(); })
+#endif
+        ;
+    if (!converted) {
+      GST_ELEMENT_ERROR(element(), STREAM, FAILED,
+                        ("%s", converted.error().c_str()), (NULL));
       return std::nullopt;
     }
-
-    if (NvBufSurfaceMap(interBuf_.get(), 0, 0, NVBUF_MAP_READ) != 0)
-      return std::nullopt;
-    NvBufSurfaceSyncForCpu(interBuf_.get(), 0, 0);
-    const NvBufSurfaceParams& mapped = interBuf_->surfaceList[0];
-    const PitchedBytes rgba{
-        std::span{static_cast<std::uint8_t*>(mapped.mappedAddr.addr[0]),
-                  std::size_t{mapped.pitch} * outHeight},
-        StrideInBytes{mapped.pitch},
-        Height{static_cast<std::uint16_t>(outHeight)}};
-    rgbaToBgr(rgba, *image_);
-    if (NvBufSurfaceUnMap(interBuf_.get(), 0, 0)) return std::nullopt;
-
-#ifdef __aarch64__
-    // Placeholder for CUDA-EGL interop, as in the original
-    if (NvBufSurfaceMapEglImage(interBuf_.get(), 0) != 0) return std::nullopt;
-    NvBufSurfaceUnMapEglImage(interBuf_.get(), 0);
-#endif
     return ratio;
   }
 
