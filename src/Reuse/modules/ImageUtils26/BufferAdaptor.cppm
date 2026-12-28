@@ -63,4 +63,40 @@ class StridedDataBufferAdaptor
   std::span<DataTypeT> m_memory;
 };
 
+// Interleaved pixels with possibly padded rows
+template <typename DataTypeT,
+          IsGeneralChannels auto ChannelsT = RuntimeChannels{},
+          IsGeneralWidth auto WidthT = RuntimeWidth{},
+          IsGeneralHeight auto HeightT = RuntimeHeight{},
+          IsGeneralStrideInBytes auto StrideT = RuntimeStrideInBytes{}>
+class PitchedImageBufferAdaptor
+    : public PixelSpec<DataTypeT, ChannelsT, HeightT>,
+      private WidthExtent<WidthT>,
+      private StrideExtent<StrideT> {
+ public:
+  constexpr PitchedImageBufferAdaptor(std::span<DataTypeT> memory,
+                                      const auto& channels, const auto& width,
+                                      const auto& height, const auto& stride)
+      : PixelSpec<DataTypeT, ChannelsT, HeightT>(channels, height),
+        WidthExtent<WidthT>(width),
+        StrideExtent<StrideT>(stride),
+        m_memory(memory) {}
+
+  constexpr DataTypeT* ptr() const { return m_memory.data(); }
+  constexpr Width width() const { return WidthExtent<WidthT>::get(); }
+  constexpr StrideInBytes strideInBytes() const {
+    return StrideExtent<StrideT>::get();
+  }
+  constexpr std::size_t sizeInBytes() const {
+    return std::size_t{strideInBytes().value} * this->height().value;
+  }
+
+ private:
+  std::span<DataTypeT> m_memory;
+};
+
+using PitchedRgba =
+    PitchedImageBufferAdaptor<const std::uint8_t, Channels::C4>;
+using PitchedBgr = PitchedImageBufferAdaptor<std::uint8_t, Channels::C3>;
+
 }  // namespace ImageUtils26

@@ -52,8 +52,10 @@ class Extent {
   constexpr Value get() const {
     if constexpr (runtime)
       return m_.value;
-    else if constexpr (std::is_enum_v<Value>)
+    else if constexpr (std::same_as<std::remove_cv_t<decltype(Spec)>, Value>)
       return Spec;
+    else if constexpr (std::is_enum_v<Value>)
+      return Spec.value;
     else
       return Value{static_cast<decltype(Value::value)>(Spec.value)};
   }

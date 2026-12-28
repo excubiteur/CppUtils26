@@ -22,8 +22,18 @@ int main() {
     for (auto& byte : src) byte = static_cast<std::uint8_t>(random());
     std::vector<std::uint8_t> expected((out * size.height).value, 7);
     auto actual = expected;
-    const PitchedRgba rgba{src.data(), size, in};
-    if (!Platform::rgbaToBgr(rgba, {actual.data(), size, out}) ||
+    for (Row y{}; y < size.height; ++y) {
+      for (Column x{}; x < size.width; ++x) {
+        const auto* p = src.data() + y * in + x * RgbaPixel;
+        auto* q = expected.data() + y * out + x * BgrPixel;
+        q[0] = p[2];
+        q[1] = p[1];
+        q[2] = p[0];
+      }
+    }
+    const PitchedRgba rgba{src, Channels::C4, size.width, size.height, in};
+    if (!Platform::rgbaToBgr(
+            rgba, {actual, Channels::C3, size.width, size.height, out}) ||
         actual != expected) {
       std::println("colour conversion: FAIL at width {}", w);
       return 1;

@@ -242,8 +242,13 @@ class RoiPreprocessor {
 #else
           return IppUtils26::rgbaToBgr(
 #endif
-              {pixels.ptr(), m_output, pixels.strideInBytes()},
-              {bgr.ptr(), m_output, bgr.rowSizeInBytes()});
+              {std::span<const std::uint8_t>{pixels.ptr(),
+                                             pixels.sizeInBytes()},
+               ImageUtils26::Channels::C4, m_output.width, m_output.height,
+               pixels.strideInBytes()},
+              {std::span{bgr.ptr(), bgr.sizeInBytes()},
+               ImageUtils26::Channels::C3, m_output.width, m_output.height,
+               bgr.rowSizeInBytes()});
         })
 #ifdef __aarch64__
         // Placeholder for CUDA-EGL interop, as in the original

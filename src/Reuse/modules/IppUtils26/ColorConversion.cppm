@@ -40,8 +40,8 @@ export namespace IppUtils26 {
 enum class SourceChannel : int { R, G, B, A };
 
 inline std::expected<void, std::string> rgbaToBgr(
-    const ImageUtils26::PitchedRgba& src, const ImageUtils26::PackedBgr& dst) {
-  if (dst.size.width > src.size.width || dst.size.height > src.size.height)
+    const ImageUtils26::PitchedRgba& src, const ImageUtils26::PitchedBgr& dst) {
+  if (dst.width() > src.width() || dst.height() > src.height())
     return std::unexpected{"rgbaToBgr: destination exceeds the source"};
 
   const int order[]{std::to_underlying(SourceChannel::B),
@@ -50,9 +50,9 @@ inline std::expected<void, std::string> rgbaToBgr(
   const auto status =
       callIppi<SwapChannelsName<Ipp8u, ImageUtils26::Channels::C4,
                                 ImageUtils26::Channels::C3>()>(
-          src.data, static_cast<int>(src.stride.value), dst.data,
-               static_cast<int>(dst.stride.value),
-               IppiSize{dst.size.width.value, dst.size.height.value}, order);
+          src.ptr(), static_cast<int>(src.strideInBytes().value), dst.ptr(),
+               static_cast<int>(dst.strideInBytes().value),
+               IppiSize{dst.width().value, dst.height().value}, order);
   if (status != ippStsNoErr)
     return std::unexpected{std::string{ippGetStatusString(status)}};
   return {};

@@ -197,17 +197,6 @@ constexpr T* operator+(T* p, ByteOffset o)
   return p + o.value;
 }
 
-struct PitchedRgba {
-  const std::uint8_t* data;
-  Size size;
-  StrideInBytes stride;
-};
-struct PackedBgr {
-  std::uint8_t* data;
-  Size size;
-  StrideInBytes stride;
-};
-
 struct Rgba8 {
   std::uint8_t r, g, b, a;
 };

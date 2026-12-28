@@ -41,22 +41,22 @@ constexpr ImageUtils26::Column operator+(ImageUtils26::Column x, PixelCount n) {
 export namespace ArmUtils26 {
 
 inline std::expected<void, std::string> rgbaToBgr(
-    const ImageUtils26::PitchedRgba& src, const ImageUtils26::PackedBgr& dst) {
+    const ImageUtils26::PitchedRgba& src, const ImageUtils26::PitchedBgr& dst) {
   using namespace ImageUtils26;
-  if (dst.size.width > src.size.width || dst.size.height > src.size.height)
+  if (dst.width() > src.width() || dst.height() > src.height())
     return std::unexpected{"rgbaToBgr: destination exceeds the source"};
 
-  for (Row y{}; y < dst.size.height; ++y) {
-    const std::uint8_t* in = src.data + y * src.stride;
-    std::uint8_t* out = dst.data + y * dst.stride;
+  for (Row y{}; y < dst.height(); ++y) {
+    const std::uint8_t* in = src.ptr() + y * src.strideInBytes();
+    std::uint8_t* out = dst.ptr() + y * dst.strideInBytes();
     Column x{};
-    for (; fits(x, Lanes, dst.size.width); x = x + Lanes) {
+    for (; fits(x, Lanes, dst.width()); x = x + Lanes) {
       // De-interleaves into one register each of R, G, B and A
       const uint8x16x4_t rgba = vld4q_u8(in + x * RgbaPixel);
       const uint8x16x3_t bgr{{rgba.val[2], rgba.val[1], rgba.val[0]}};
       vst3q_u8(out + x * BgrPixel, bgr);
     }
-    for (; x < dst.size.width; ++x) {
+    for (; x < dst.width(); ++x) {
       const auto p = *reinterpret_cast<const Rgba8*>(in + x * RgbaPixel);
       *reinterpret_cast<Bgr8*>(out + x * BgrPixel) = {p.b, p.g, p.r};
     }
