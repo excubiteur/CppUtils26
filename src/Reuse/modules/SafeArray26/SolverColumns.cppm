@@ -10,11 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <cstddef>
-
 export module SafeArray26:SolverColumns;
+
+import std;
 
 export namespace SafeArray26 {
 

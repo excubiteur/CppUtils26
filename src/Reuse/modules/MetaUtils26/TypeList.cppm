@@ -15,19 +15,14 @@ module;
 #include <boost/mp11.hpp>
 #include <boost/mp11/algorithm.hpp>
 #include <boost/mp11/integral.hpp>
-#include <string_view>
-#include <utility>
-#include <concepts>
-#include <cstddef>
 
 export module MetaUtils26:TypeList;
 
+import std;
 import :FixedString;
 
 // Make boost::mp11 code sequential and left to right
 // rather than nested and right to left. Plus some conveniences
-
-
 
 // Not exported: invisible to importers.
 namespace MetaUtils26 {

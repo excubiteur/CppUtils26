@@ -15,10 +15,11 @@ module;
 #include <gst/gst.h>
 
 #include <gst/base/gstbasetransform.h>
-#include <concepts>
 #include <glib-object.h>
 
 export module GstUtils26:TransformConcepts;
+
+import std;
 
 export namespace GstUtils26 {
 

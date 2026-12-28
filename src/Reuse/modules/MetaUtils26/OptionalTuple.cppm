@@ -10,16 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <concepts>
-#include <functional>
-#include <optional>
-#include <tuple>
-#include <type_traits>
-#include <utility>
-
 export module MetaUtils26:OptionalTuple;
+
+import std;
 
 export namespace MetaUtils26 {
 

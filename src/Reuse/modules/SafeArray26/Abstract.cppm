@@ -13,16 +13,10 @@
 module;
 
 #include <boost/dynamic_bitset.hpp>
-#include <ranges>
-#include <vector>
-#include <cstddef>
-#include <utility>
-#include <type_traits>
-#include <functional>
-#include <stdexcept>
 
 export module SafeArray26:Abstract;
 
+import std;
 export import MetaUtils26;
 
 export namespace SafeArray26 {

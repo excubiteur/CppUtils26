@@ -10,12 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <meta>
-#include <string_view>
-
 export module MetaUtils26:FindFunction;
+
+import std;
 
 export namespace MetaUtils26 {
 

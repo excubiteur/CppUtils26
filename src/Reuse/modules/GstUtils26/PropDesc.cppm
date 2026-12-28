@@ -15,13 +15,10 @@ module;
 #include <gst/gst.h>
 
 #include <glib-object.h>
-#include <cstddef>
-#include <limits>
-#include <string>
-#include <type_traits>
 
 export module GstUtils26:PropDesc;
 
+import std;
 import :EnumType;
 export import MetaUtils26;
 

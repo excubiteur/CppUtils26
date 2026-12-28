@@ -12,16 +12,11 @@
 
 module;
 
-#include <cstddef>
-#include <cstdint>
-#include <string>
-#include <optional>
-#include <expected>
-#include <span>
 #include <cuda_runtime.h>
 
 export module NvUtils26:DeviceStridedDataBuffer;
 
+import std;
 export import ImageUtils26;
 import :Allocator;
 import :BufferForward;

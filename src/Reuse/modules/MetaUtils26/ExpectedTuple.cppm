@@ -10,16 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <concepts>
-#include <expected>
-#include <functional>
-#include <tuple>
-#include <type_traits>
-#include <utility>
-
 export module MetaUtils26:ExpectedTuple;
+
+import std;
 
 export namespace MetaUtils26 {
 

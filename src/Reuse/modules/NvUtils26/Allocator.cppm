@@ -13,23 +13,22 @@
 module;
 
 #include <cuda_runtime.h>
-#include <string>
-#include <expected>
 
 export module NvUtils26:Allocator;
 
+import std;
 import :Error;
 
 export namespace NvUtils26 {
 
 struct DefaultAllocator {
-  std::expected<void, std::string> allocate(void** devPtr, size_t size) {
+  std::expected<void, std::string> allocate(void** devPtr, std::size_t size) {
     return checkResult(cudaMalloc(devPtr, size));
   }
 
   void deallocate(void* devPtr) { cudaFree(devPtr); }
 
-  std::expected<void, std::string> allocate(void** devPtr, size_t size,
+  std::expected<void, std::string> allocate(void** devPtr, std::size_t size,
                                             cudaStream_t hStream) {
     return checkResult(cudaMallocAsync(devPtr, size, hStream));
   }
@@ -43,6 +42,5 @@ template <typename Allocator>
 struct ConstExprAllocator {
   using type = Allocator;
 };
-
 
 }  // namespace NvUtils26

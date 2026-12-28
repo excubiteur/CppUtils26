@@ -16,10 +16,7 @@
 // Evaluation is left to right. The first error is propagated,
 // and the remaining computations are not evaluated.
 
-#include <string>
-#include <utility>
-#include <expected>
-
+import std;
 import MetaUtils26;
 
 std::expected<int, std::string> init_a() { return 10; }

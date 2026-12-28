@@ -10,13 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <concepts>
-#include <cstddef>
-
 export module ImageUtils26:BufferBase;
 
+import std;
 import :TypedValues;
 
 export namespace ImageUtils26 {

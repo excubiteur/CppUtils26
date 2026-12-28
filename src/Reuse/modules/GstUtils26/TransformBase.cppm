@@ -14,11 +14,11 @@ module;
 
 #include <gst/gst.h>
 
-#include <cstddef>
 #include <gst/base/gstbasetransform.h>
 
 export module GstUtils26:TransformBase;
 
+import std;
 import :TransformCommon;
 export import MetaUtils26;
 

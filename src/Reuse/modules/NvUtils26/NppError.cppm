@@ -13,13 +13,10 @@
 module;
 
 #include <nppdefs.h>
-#include <expected>
-#include <meta>
-#include <string>
-#include <variant>
-#include <tuple>
 
 export module NvUtils26:NppError;
+
+import std;
 
 export namespace NvUtils26 {
 

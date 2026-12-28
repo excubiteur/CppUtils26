@@ -10,21 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <array>
-#include <cstddef>
-#include <limits>
-#include <memory>
-#include <stdexcept>
-#include <tuple>
-#include <type_traits>
-#include <utility>
-#include <vector>
-#include <concepts>
-
 export module SafeArray26:LinearVar;
 
+import std;
 export import MetaUtils26;
 import :Abstract;
 import :SolverColumns;
@@ -217,7 +205,7 @@ class IndexedLinearVar : public IndexedLinearVarBase {
     std::size_t result = 1;
     for (const auto size : sizes) {
       if (size != 0 && result > std::numeric_limits<std::size_t>::max() / size)
-        throw std::length_error("IndexedLinearVar size overflows size_t.");
+        throw std::length_error("IndexedLinearVar size overflows std::size_t.");
       result *= size;
     }
     return result;

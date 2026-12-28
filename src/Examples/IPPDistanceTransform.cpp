@@ -9,15 +9,7 @@
 
 #include <boost/array.hpp>
 
-#include <filesystem>
-#include <format>
-#include <fstream>
-#include <iostream>
-#include <span>
-#include <string>
-#include <cstddef>
-#include <expected>
-
+import std;
 import ImageUtils26;
 import IppUtils26;
 

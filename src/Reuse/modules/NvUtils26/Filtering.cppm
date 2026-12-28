@@ -13,19 +13,12 @@
 module;
 
 #include <nppi_filtering_functions.h>
-#include <utility>
-#include <concepts>
-#include <cstddef>
-#include <string>
-#include <type_traits>
-#include <optional>
-#include <expected>
-#include <meta>
 #include <cuda_runtime.h>
 #include <nppdefs.h>
 
 export module NvUtils26:Filtering;
 
+import std;
 export import MetaUtils26;
 import :DataType;
 import :DeviceImageBuffer;
@@ -45,7 +38,7 @@ class DistanceTransformPBABuffer : public ImageUtils26::DataSpec<Npp8u> {
   DistanceTransformPBABuffer(std::optional<cudaStream_t> allocationStream = std::nullopt,
                              std::optional<cudaStream_t> deallocationStream = std::nullopt)
       : m_deallocationStream(deallocationStream) {
-    size_t bufferSize;
+    std::size_t bufferSize;
     m_state = checkStatus(nppiDistanceTransformPBAGetBufferSize(
                               NppiSize{width.value, height.value},
                               &bufferSize))

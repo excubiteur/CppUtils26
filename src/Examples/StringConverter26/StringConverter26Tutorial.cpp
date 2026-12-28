@@ -2,7 +2,7 @@
 
 #include <StringConverter26/StringConverter26.h>
 
-#include <print>
+import std;
 
 namespace sc = StringConverter26;
 

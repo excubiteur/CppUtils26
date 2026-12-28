@@ -13,16 +13,10 @@
 module;
 
 #include <cuda_runtime.h>
-#include <expected>
-#include <format>
-#include <optional>
-#include <span>
-#include <utility>
-#include <cstddef>
-#include <string>
 
 export module NvUtils26:DeviceBuffer;
 
+import std;
 import :Error;
 
 export namespace NvUtils26 {
@@ -52,7 +46,7 @@ class DeviceBuffer {
     return *this;
   }
 
-  void allocate(std::optional<cudaStream_t> allocationStream, size_t size) {
+  void allocate(std::optional<cudaStream_t> allocationStream, std::size_t size) {
     if (allocationStream)
       m_state = Allocator().allocate(&m_memory, size, *allocationStream);
     else

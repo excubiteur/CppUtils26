@@ -10,17 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <compare>
-#include <cstdint>
-#include <utility>
-#include <concepts>
-#include <cstddef>
-#include <meta>
-
 export module ImageUtils26:TypedValues;
 
+import std;
 export import MetaUtils26;
 
 export namespace ImageUtils26 {
@@ -260,7 +252,7 @@ concept SameWidth =
 template <IsGeneralWidth W>
 constexpr auto operator*(const W& width, const PixelSizeInBytes& pixel) {
   if constexpr (IsWidth<W>)
-    return StrideInBytes{static_cast<uint16_t>(width.value * pixel.value)};
+    return StrideInBytes{static_cast<std::uint16_t>(width.value * pixel.value)};
   else
     return RuntimeStrideInBytes{};
 }
@@ -273,7 +265,7 @@ constexpr auto operator*(const PixelSizeInBytes& pixel, const W& width) {
 template <IsGeneralWidth W, typename T>
 constexpr auto operator*(const W& width, const DataElementSize<T>&) {
   if constexpr (IsWidth<W>)
-    return StrideInBytes{static_cast<uint16_t>(width.value * sizeof(T))};
+    return StrideInBytes{static_cast<std::uint16_t>(width.value * sizeof(T))};
   else
     return RuntimeStrideInBytes{};
 }
@@ -286,7 +278,7 @@ constexpr auto operator*(const DataElementSize<T>& data, const W& width) {
 template <IsGeneralStrideInBytes S>
 constexpr auto operator*(const S& stride, std::integral auto n) {
   if constexpr (IsStrideInBytes<S>)
-    return StrideInBytes{static_cast<uint16_t>(stride.value * n)};
+    return StrideInBytes{static_cast<std::uint16_t>(stride.value * n)};
   else
     return RuntimeStrideInBytes{};
 }
@@ -303,11 +295,11 @@ constexpr PixelSizeInBytes operator*(const PixelChannelSize<T>&,
     case Channels::C1:
       return PixelSizeInBytes{sizeof(T)};
     case Channels::C2:
-      return PixelSizeInBytes{static_cast<uint16_t>(sizeof(T) * 2)};
+      return PixelSizeInBytes{static_cast<std::uint16_t>(sizeof(T) * 2)};
     case Channels::C3:
-      return PixelSizeInBytes{static_cast<uint16_t>(sizeof(T) * 3)};
+      return PixelSizeInBytes{static_cast<std::uint16_t>(sizeof(T) * 3)};
     case Channels::C4:
-      return PixelSizeInBytes{static_cast<uint16_t>(sizeof(T) * 4)};
+      return PixelSizeInBytes{static_cast<std::uint16_t>(sizeof(T) * 4)};
   };
   std::unreachable();
 }

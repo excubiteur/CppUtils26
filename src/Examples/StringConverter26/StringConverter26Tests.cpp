@@ -1,10 +1,6 @@
 #include <StringConverter26/StringConverter26.h>
 
-#include <cmath>
-#include <cstdint>
-#include <limits>
-#include <print>
-#include <source_location>
+import std;
 
 using namespace StringConverter26;
 

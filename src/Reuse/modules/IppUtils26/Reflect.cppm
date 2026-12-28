@@ -12,12 +12,11 @@
 
 module;
 
-#include <string>
-#include <cstddef>
 #include <ipp/ippdefs.h>
 
 export module IppUtils26:Reflect;
 
+import std;
 export import ImageUtils26;
 import :DataType;
 

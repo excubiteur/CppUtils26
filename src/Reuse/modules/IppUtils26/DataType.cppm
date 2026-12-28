@@ -13,9 +13,10 @@
 module;
 
 #include <ipp/ippdefs.h>
-#include <concepts>
 
 export module IppUtils26:DataType;
+
+import std;
 
 export namespace IppUtils26 {
 

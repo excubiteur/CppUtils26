@@ -33,22 +33,9 @@
 //   PART 2: application
 //   10. Querying annotated members with Property.h
 
-#include <array>
-#include <cstddef>
-#include <cstdint>
-#include <functional>
-#include <meta>
-#include <print>
-#include <string>
-#include <string_view>
-#include <tuple>
-#include <type_traits>
-#include <utility>
-#include <variant>
-#include <concepts>
-
 #include <boost/mp11.hpp>
 
+import std;
 import MetaUtils26;
 
 using namespace MetaUtils26;

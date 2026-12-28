@@ -10,12 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <cstddef>
-
 export module ImageUtils26:ImageTraits;
 
+import std;
 import :TypedValues;
 import :BufferAdaptor;
 

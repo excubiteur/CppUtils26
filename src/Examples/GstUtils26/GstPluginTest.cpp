@@ -2,22 +2,8 @@
 // GObject API.
 
 #include <gst/gst.h>
-#include <vector>
-#include <atomic>
-#include <chrono>
-#include <cstdlib>
-#include <expected>
-#include <format>
-#include <iostream>
-#include <memory>
-#include <print>
-#include <source_location>
-#include <string>
-#include <cstdint>
-#include <utility>
-#include <type_traits>
-#include <meta>
 
+import std;
 import GstUtils26;
 import MetaUtils26;
 

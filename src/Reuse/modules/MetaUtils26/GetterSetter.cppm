@@ -10,16 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <concepts>
-#include <functional>
-#include <meta>
-#include <type_traits>
-#include <utility>
-
 export module MetaUtils26:GetterSetter;
 
+import std;
 import :MiscTraits;
 
 export namespace MetaUtils26 {

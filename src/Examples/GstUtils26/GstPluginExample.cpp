@@ -3,13 +3,13 @@
 // C++ classes with annotations. WIP
 
 #include <meta>
-#include <vector>
 
 #include <glib-object.h>
 #include <gst/gst.h>
 #include <gst/gstenumtypes.h>
 #include <gst/gstpad.h>
 
+import std;
 import GstUtils26;
 
 using namespace GstUtils26;

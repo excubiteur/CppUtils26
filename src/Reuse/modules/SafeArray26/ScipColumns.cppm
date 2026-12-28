@@ -14,13 +14,10 @@ module;
 
 #include <scip/scip.h>
 #include <scip/scipdefplugins.h>
-#include <stdexcept>
-#include <string>
-#include <vector>
-#include <cstddef>
 
 export module SafeArray26.Scip;
 
+import std;
 export import SafeArray26;
 
 export namespace SafeArray26 {

@@ -15,10 +15,7 @@
 // Evaluation is left to right. At the first empty result,
 // the remaining computations are not evaluated.
 
-#include <string>
-#include <utility>
-#include <optional>
-
+import std;
 import MetaUtils26;
 
 std::optional<int> init_a() { return 10; }

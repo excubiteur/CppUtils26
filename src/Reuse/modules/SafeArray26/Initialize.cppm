@@ -10,23 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <algorithm>
-#include <concepts>
-#include <cstddef>
-#include <initializer_list>
-#include <memory>
-#include <ranges>
-#include <stdexcept>
-#include <string>
-#include <tuple>
-#include <type_traits>
-#include <utility>
-#include <vector>
-
 export module SafeArray26:Initialize;
 
+import std;
 import :Abstract;
 import :LinearVar;
 
@@ -51,8 +37,6 @@ import :LinearVar;
 // the arrays belonging to that block. Each block is held by shared_ptr because
 // AbstractSafeArray stores the address of its index set; moving Data must not
 // invalidate that address.
-
-
 
 // Not exported: invisible to importers.
 namespace SafeArray26 {

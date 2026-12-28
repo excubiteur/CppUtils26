@@ -12,12 +12,11 @@
 
 module;
 
-#include <string>
-#include <cstddef>
 #include <nppdefs.h>
 
 export module NvUtils26:Reflect;
 
+import std;
 export import ImageUtils26;
 import :DataType;
 

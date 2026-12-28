@@ -13,12 +13,11 @@
 module;
 
 #include <boost/array.hpp>
-#include <limits>
-#include <cstddef>
 #include <ipp/ippdefs.h>
 
 export module IppUtils26:Voronoi;
 
+import std;
 export import ImageUtils26;
 
 // IPP has no Voronoi output, so this is plain C++ (not IPP): the exact two pass

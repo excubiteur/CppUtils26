@@ -15,11 +15,10 @@ module;
 #include <gst/gst.h>
 
 #include <glib-object.h>
-#include <string>
-#include <type_traits>
 
 export module GstUtils26:Value;
 
+import std;
 import :EnumType;
 
 export namespace GstUtils26 {

@@ -10,12 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <cstddef>
-#include <string_view>
-
 export module MetaUtils26:FixedString;
+
+import std;
 
 export namespace MetaUtils26 {
 

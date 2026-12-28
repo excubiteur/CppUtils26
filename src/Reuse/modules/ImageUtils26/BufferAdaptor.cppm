@@ -10,12 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <span>
-
 export module ImageUtils26:BufferAdaptor;
 
+import std;
 import :BufferBase;
 
 export namespace ImageUtils26 {

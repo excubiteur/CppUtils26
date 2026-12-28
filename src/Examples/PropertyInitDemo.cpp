@@ -7,25 +7,8 @@
 // Nothing is registered twice: there is no name table and no per-class parser.
 
 #include <StringConverter26/StringConverter26.h>
-#include <algorithm>
-#include <array>
-#include <chrono>
-#include <charconv>
-#include <cstdint>
-#include <expected>
-#include <format>
-#include <optional>
-#include <print>
-#include <string>
-#include <string_view>
-#include <tuple>
-#include <utility>
-#include <variant>
-#include <vector>
-#include <cstddef>
-#include <type_traits>
-#include <ranges>
 
+import std;
 import MetaUtils26;
 
 namespace sc = StringConverter26;

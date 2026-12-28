@@ -213,9 +213,8 @@ Watch this space
 */
 
 #include <cassert>
-#include <memory>
-#include <typeinfo>
 
+import std;
 import SafeArray26;
 import SafeArray26.Highs;
 

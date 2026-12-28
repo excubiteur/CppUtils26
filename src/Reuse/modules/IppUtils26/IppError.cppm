@@ -13,12 +13,11 @@
 module;
 
 #include <ipp/ippcore.h>
-#include <expected>
-#include <string>
-#include <variant>
 #include <ipp/ippdefs.h>
 
 export module IppUtils26:IppError;
+
+import std;
 
 export namespace IppUtils26 {
 

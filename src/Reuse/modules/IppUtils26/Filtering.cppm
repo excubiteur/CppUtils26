@@ -15,15 +15,11 @@ module;
 #include <ipp/ippcv.h>
 #include <ipp/ippi.h>
 #include <boost/array.hpp>
-#include <format>
-#include <cstddef>
-#include <string>
-#include <expected>
-#include <meta>
 #include <ipp/ippdefs.h>
 
 export module IppUtils26:Filtering;
 
+import std;
 export import MetaUtils26;
 export import ImageUtils26;
 import :IppError;

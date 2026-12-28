@@ -10,16 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <algorithm>
-#include <meta>
-#include <string_view>
-#include <vector>
-#include <ranges>
-
 export module MetaUtils26:Property;
 
+import std;
 import :FixedString;
 import :GetterSetter;
 import :TypeList;

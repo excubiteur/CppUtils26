@@ -10,14 +10,9 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-module;
-
-#include <concepts>
-#include <cstddef>
-#include <cstdint>
-
 export module ImageUtils26:CoreAbbreviated;
 
+import std;
 import :ImageTraits;
 import :TypedValues;
 

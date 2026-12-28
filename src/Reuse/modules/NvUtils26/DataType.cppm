@@ -13,9 +13,10 @@
 module;
 
 #include <nppdefs.h>
-#include <concepts>
 
 export module NvUtils26:DataType;
+
+import std;
 
 export namespace NvUtils26 {
 

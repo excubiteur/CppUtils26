@@ -15,11 +15,11 @@ module;
 #include <gst/gst.h>
 
 #include <gst/gstplugin.h>
-#include <cstddef>
 #include <glib-object.h>
 
 export module GstUtils26:Plugin;
 
+import std;
 import :TransformWrapper;
 export import MetaUtils26;
 

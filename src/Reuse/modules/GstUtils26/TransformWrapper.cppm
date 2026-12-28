@@ -16,12 +16,11 @@ module;
 
 #include <glib-object.h>
 #include <boost/mp11.hpp>
-#include <meta>
-#include <string_view>
 #include <gst/base/gstbasetransform.h>
 
 export module GstUtils26:TransformWrapper;
 
+import std;
 import :PropDesc;
 import :TransformCommon;
 import :TransformConcepts;

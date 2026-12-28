@@ -36,16 +36,8 @@
 #include <boost/array.hpp>
 
 // Usd std as far as possible
-#include <filesystem>
-#include <format>
-#include <fstream>
-#include <iostream>
-#include <span>
-#include <string>
-#include <cstddef>
-#include <optional>
-#include <expected>
 
+import std;
 import NvUtils26;
 import MetaUtils26;
 
