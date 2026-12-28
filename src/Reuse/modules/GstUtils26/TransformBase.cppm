@@ -62,6 +62,10 @@ class TransformBase {
   static constexpr auto SinkCaps = sink_caps;
   static constexpr auto SrcCaps = src_caps;
 
+  // An element may declare its own public versions of these two
+  static constexpr guint Rank = GST_RANK_NONE;
+  static constexpr const char* TypeName = name.data;  // GType name
+
   // ------------------------------------------------------------
   // Allocation
   // ------------------------------------------------------------

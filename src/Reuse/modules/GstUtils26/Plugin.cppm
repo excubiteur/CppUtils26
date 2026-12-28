@@ -50,7 +50,7 @@ template <MetaUtils26::FixedString name, PluginDesc desc, typename... Elements>
 class Plugin {
   static gboolean registerElements(GstPlugin* plugin) {
     return (gst_element_register(plugin, TransformWrapper<Elements>::Name,
-                                 GST_RANK_NONE,
+                                 TransformWrapper<Elements>::Rank,
                                  TransformWrapper<Elements>::getType()) &&
             ...);
   }

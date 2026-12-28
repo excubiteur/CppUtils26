@@ -139,12 +139,13 @@ class TransformWrapper {
 
   static constexpr auto Name = TransformType::Name;
   static constexpr auto Desc = TransformType::Desc;
+  static constexpr guint Rank = TransformType::Rank;
 
   static GType getType() {
     // C++11 guarantees thread safety
     static GType g_define_type_id = g_type_register_static_simple(
         (gst_base_transform_get_type()),
-        g_intern_static_string(TransformType::Name), sizeof(TransformClass),
+        g_intern_static_string(TransformType::TypeName), sizeof(TransformClass),
         (GClassInitFunc)(void (*)(void))&classInit,
         sizeof(TransformContainer<T>), (GInstanceInitFunc)(void (*)(void))init,
         (GTypeFlags)0);
@@ -186,11 +187,13 @@ class TransformWrapper {
         using P = typename Id::type;
         using Def = typename P::Def;
 
-        static constexpr GParamFlags flags = static_cast<GParamFlags>(
-            Def::readable
-                ? (Def::writable ? G_PARAM_READWRITE | GST_PARAM_CONTROLLABLE
-                                 : G_PARAM_READABLE)
-                : G_PARAM_WRITABLE);
+        static constexpr GParamFlags flags = [] {
+          guint bits = (Def::readable ? G_PARAM_READABLE : 0) |
+                       (Def::writable ? G_PARAM_WRITABLE : 0);
+          // Anything else is opted into through the property's descriptor
+          if constexpr (requires { P::info.flags; }) bits |= P::info.flags;
+          return static_cast<GParamFlags>(bits);
+        }();
 
         g_object_class_install_property(
             klass, I::value + 1,

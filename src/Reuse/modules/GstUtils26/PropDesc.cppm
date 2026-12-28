@@ -29,18 +29,21 @@ struct PropDesc {
   MetaUtils26::FixedString<N1> nick;
   MetaUtils26::FixedString<N2> blurb;
   T defaultValue;
+  guint flags{};  // e.g. GST_PARAM_MUTABLE_READY
 };
 
 template <typename T, std::size_t N1, std::size_t N2>
-PropDesc(const char (&)[N1], const char (&)[N2], T) -> PropDesc<T, N1, N2>;
+PropDesc(const char (&)[N1], const char (&)[N2], T, guint = 0)
+    -> PropDesc<T, N1, N2>;
 
 // String properties: the default is stored as a FixedString so that the
 // descriptor stays usable as a template argument.
 template <std::size_t N1, std::size_t N2, std::size_t N3>
-PropDesc(const char (&)[N1], const char (&)[N2], const char (&)[N3])
+PropDesc(const char (&)[N1], const char (&)[N2], const char (&)[N3],
+         guint = 0)
     -> PropDesc<MetaUtils26::FixedString<N3>, N1, N2>;
 
-// Initialiser order: nick, blurb, min, max, default
+// Initialiser order: nick, blurb, min, max, default, flags
 template <typename T, std::size_t N1, std::size_t N2>
 struct NumericPropDesc {
   MetaUtils26::FixedString<N1> nick;
@@ -48,10 +51,12 @@ struct NumericPropDesc {
   T min;
   T max;
   T defaultValue;
+  guint flags{};
 };
 
 template <typename T, std::size_t N1, std::size_t N2>
-NumericPropDesc(const char (&)[N1], const char (&)[N2], T, T, T)
+NumericPropDesc(const char (&)[N1], const char (&)[N2], T, T, T,
+                guint = 0)
     -> NumericPropDesc<T, N1, N2>;
 
 // Convert a descriptor's default to the property's type
