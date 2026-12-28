@@ -2,14 +2,16 @@
 // to allow gstreamer plugin elements to be written as
 // C++ classes with annotations. WIP
 
-#include <meta>
+// The name of the plugin is defined externally with
+// add_gstutils26_plugin in cmake because gstreamer has a plugin
+// naming convention. Element names are defined here. You can
+// have more than one element (GSTUTILS26_PLUGIN_EXPORT is variadic)
 
+#include <GstUtils26/PluginExport.h>
 #include <glib-object.h>
 #include <gst/gst.h>
 #include <gst/gstenumtypes.h>
 #include <gst/gstpad.h>
-
-#include <GstUtils26/PluginExport.h>
 
 import std;
 import GstUtils26;
@@ -18,7 +20,7 @@ using namespace GstUtils26;
 
 // A GFlags property: any combination of bits. In gst-launch-1.0 write
 // effects=invert+high-contrast
-enum class [[= flagsEnum]] Effects : unsigned {
+enum class[[= flagsEnum]] Effects : unsigned {
   invert = 1 << 0,
   high_contrast = 1 << 1,
 };
@@ -48,8 +50,7 @@ class ExampleTransformElement
     for (guint8& byte : std::span(map.data, map.size)) {
       if (hasFlag(effects, Effects::invert))
         byte = static_cast<guint8>(255 - byte);
-      if (hasFlag(effects, Effects::high_contrast))
-        byte = byte < 128 ? 0 : 255;
+      if (hasFlag(effects, Effects::high_contrast)) byte = byte < 128 ? 0 : 255;
     }
 
     gst_buffer_unmap(buffer, &map);
@@ -58,8 +59,8 @@ class ExampleTransformElement
 };
 
 constexpr PluginDesc pluginInfo{
-    GST_VERSION_MAJOR, GST_VERSION_MINOR,   "plugin_template",
-    PACKAGE_VERSION,   GST_LICENSE,         "https://example.com",
+    GST_VERSION_MAJOR, GST_VERSION_MINOR,  "plugin_template",
+    PACKAGE_VERSION,   GST_LICENSE,        "https://example.com",
     GST_PACKAGE_NAME,  GST_PACKAGE_ORIGIN, ""};
 
 GSTUTILS26_PLUGIN_EXPORT(pluginInfo, ExampleTransformElement)
