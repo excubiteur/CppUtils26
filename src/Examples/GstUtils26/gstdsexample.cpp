@@ -31,7 +31,6 @@
 #include "gstnvdsmeta.h"
 #include "nvbufsurface.h"
 #include "nvbufsurftransform.h"
-#include "opencv2/imgproc/imgproc.hpp"
 
 import std;
 import GstUtils26;
@@ -44,6 +43,7 @@ GST_DEBUG_CATEGORY_STATIC(gst_dsexample_debug);
 namespace {
 
 constexpr int RgbBytesPerPixel = 3;
+constexpr int RgbaBytesPerPixel = 4;
 constexpr unsigned MinObjectSize = 16;
 
 template <auto Free>
@@ -59,14 +59,26 @@ using CudaStream =
 using HostBuffer = Handle<void, cudaFreeHost>;
 using Surface = Handle<NvBufSurface, NvBufSurfaceDestroy>;
 
+using Bgr = std::mdspan<std::uint8_t,
+                        std::extents<std::size_t, std::dynamic_extent,
+                                     std::dynamic_extent, RgbBytesPerPixel>>;
+
+// Drop alpha and the row padding, and swap red and blue
+void rgbaToBgr(const std::uint8_t* rgba, std::size_t pitch, Bgr bgr) {
+  for (std::size_t y = 0; y < bgr.extent(0); ++y, rgba += pitch)
+    for (std::size_t x = 0; x < bgr.extent(1); ++x)
+      for (std::size_t c = 0; c < RgbBytesPerPixel; ++c)
+        bgr[y, x, c] = rgba[x * RgbaBytesPerPixel + 2 - c];
+}
+
 struct Detection {
   int left, top, width, height;
   std::string label;
 };
 
 // Stand-in for the real detector or classifier: fakes its results
-std::vector<Detection> detect(const cv::Mat& image, bool fullFrame) {
-  const int w = image.cols, h = image.rows;
+std::vector<Detection> detect(Bgr image, bool fullFrame) {
+  const int h = image.extent(0), w = image.extent(1);
   if (fullFrame)
     return {{w / 8, h / 8, w / 8, h / 8, "Obj0"},
             {w / 2, h / 2, w / 8, h / 8, "Obj1"}};
@@ -150,7 +162,7 @@ class DsExample
   CudaStream stream_;
   Surface interBuf_;
   HostBuffer rgb_;
-  cv::Mat mat_;  // view of rgb_
+  Bgr image_;  // view of rgb_
 
   GstVideoInfo videoInfo_{};
   std::uint64_t frameNum_ = 0;
@@ -207,12 +219,12 @@ class DsExample
     stream_ = std::move(streamHandle);
     interBuf_ = std::move(interBuf);
     rgb_.reset(rgb);
-    mat_ = cv::Mat(height_, width_, CV_8UC3, rgb, width_ * RgbBytesPerPixel);
+    image_ = Bgr(static_cast<std::uint8_t*>(rgb), height_, width_);
     return TRUE;
   }
 
   gboolean stop() {
-    mat_ = cv::Mat();
+    image_ = Bgr();
     rgb_.reset();
     interBuf_.reset();
     stream_.reset();
@@ -271,7 +283,7 @@ class DsExample
 
       const auto ratio = convert(surface, index, whole);
       if (!ratio) return GST_FLOW_ERROR;
-      attachToFrame(*frame, *ratio, detect(mat_, true));
+      attachToFrame(*frame, *ratio, detect(image_, true));
     }
     return GST_FLOW_OK;
   }
@@ -286,13 +298,13 @@ class DsExample
             object->rect_params.height < MinObjectSize)
           continue;
         if (!convert(surface, frame->batch_id, object->rect_params)) continue;
-        attachToObject(*object, detect(mat_, false));
+        attachToObject(*object, detect(image_, false));
       }
     }
     return GST_FLOW_OK;
   }
 
-  // Crop and scale into mat_, keeping the aspect ratio. Returns the scale.
+  // Crop and scale into image_, keeping the aspect ratio. Returns the scale.
   std::optional<double> convert(const NvBufSurface& input, unsigned index,
                                 const NvOSD_RectParams& crop) {
     if (crop.width == 0 || crop.height == 0) {
@@ -363,10 +375,9 @@ class DsExample
     if (NvBufSurfaceMap(interBuf_.get(), 0, 0, NVBUF_MAP_READ) != 0)
       return std::nullopt;
     NvBufSurfaceSyncForCpu(interBuf_.get(), 0, 0);
-    const cv::Mat rgba(height_, width_, CV_8UC4,
-                       interBuf_->surfaceList[0].mappedAddr.addr[0],
-                       interBuf_->surfaceList[0].pitch);
-    cv::cvtColor(rgba, mat_, CV_RGBA2BGR);
+    const NvBufSurfaceParams& mapped = interBuf_->surfaceList[0];
+    rgbaToBgr(static_cast<const std::uint8_t*>(mapped.mappedAddr.addr[0]),
+              mapped.pitch, image_);
     if (NvBufSurfaceUnMap(interBuf_.get(), 0, 0)) return std::nullopt;
 
 #ifdef __aarch64__

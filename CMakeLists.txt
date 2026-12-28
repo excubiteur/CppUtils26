@@ -181,6 +181,34 @@ install(TARGETS GstPluginExample
     LIBRARY DESTINATION lib/gstreamer-1.0
 )
 
+set(DEEPSTREAM_DIR /opt/nvidia/deepstream/deepstream CACHE PATH
+    "DeepStream SDK root")
+pkg_check_modules(GSTVIDEO IMPORTED_TARGET gstreamer-video-1.0)
+find_path(DEEPSTREAM_INCLUDE_DIR gstnvdsmeta.h
+    # release packages use includes/, older SDKs and repo builds sources/includes/
+    PATHS ${DEEPSTREAM_DIR}/includes ${DEEPSTREAM_DIR}/sources/includes
+    NO_DEFAULT_PATH)
+set(DEEPSTREAM_LIBRARIES "")
+foreach(lib nvdsgst_meta nvds_meta nvbufsurface nvbufsurftransform)
+    find_library(DEEPSTREAM_${lib} ${lib}
+        PATHS ${DEEPSTREAM_DIR}/lib NO_DEFAULT_PATH)
+    list(APPEND DEEPSTREAM_LIBRARIES ${DEEPSTREAM_${lib}})
+endforeach()
+
+add_gstutils26_plugin(GstDsExample nvdsgst_dsexample
+        src/Examples/GstUtils26/gstdsexample.cpp)
+target_include_directories(GstDsExample SYSTEM PRIVATE
+        ${DEEPSTREAM_INCLUDE_DIR})
+target_link_libraries(GstDsExample PRIVATE
+        PkgConfig::GSTVIDEO
+        ${DEEPSTREAM_LIBRARIES}
+        CUDA::cudart
+        CUDA::nppc)
+target_compile_definitions(GstDsExample PRIVATE DS_VERSION="4.0.1")
+set_property(TARGET GstDsExample APPEND PROPERTY
+        INSTALL_RPATH ${DEEPSTREAM_DIR}/lib)
+install(TARGETS GstDsExample LIBRARY DESTINATION lib/gstreamer-1.0)
+
 add_executable(GstPluginTest  src/Examples/GstUtils26/GstPluginTest.cpp
 )
 
