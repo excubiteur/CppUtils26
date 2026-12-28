@@ -183,7 +183,6 @@ add_gstutils26_plugin(GstPluginExample plugin
 target_compile_definitions(GstPluginExample PRIVATE
     PACKAGE="gst-plugin-example"
     PACKAGE_VERSION="1.0.0"
-    GST_LICENSE="LGPL"
     GST_PACKAGE_NAME="GStreamer Plugin Example"
     GST_PACKAGE_ORIGIN="https://example.com"
 )

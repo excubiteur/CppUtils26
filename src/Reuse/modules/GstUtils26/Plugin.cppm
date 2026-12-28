@@ -12,39 +12,81 @@
 
 module;
 
-#include <gst/gst.h>
-
-#include <gst/gstplugin.h>
 #include <glib-object.h>
+#include <gst/gst.h>
+#include <gst/gstplugin.h>
 
 export module GstUtils26:Plugin;
 
 import std;
 import :TransformWrapper;
+export import :Text;
 export import MetaUtils26;
 
 export namespace GstUtils26 {
 
+// The licenses GStreamer recognises
+enum class License {
+  LGPL,
+  GPL,
+  QPL,
+  GPL_or_QPL,
+  MPL,
+  BSD,
+  MIT_X11,
+  Proprietary,
+  Unknown
+};
+
+constexpr const char* licenseName(License license) {
+  switch (license) {
+    case License::LGPL:
+      return "LGPL";
+    case License::GPL:
+      return "GPL";
+    case License::QPL:
+      return "QPL";
+    case License::GPL_or_QPL:
+      return "GPL/QPL";
+    case License::MPL:
+      return "MPL";
+    case License::BSD:
+      return "BSD";
+    case License::MIT_X11:
+      return "MIT/X11";
+    case License::Proprietary:
+      return "Proprietary";
+    case License::Unknown:
+      return "unknown";
+  }
+  std::unreachable();
+}
+
 template <std::size_t N1, std::size_t N2, std::size_t N3, std::size_t N4,
-          std::size_t N5, std::size_t N6, std::size_t N7>
+          std::size_t N5, std::size_t N6>
 struct PluginDesc {
   gint major_version;
   gint minor_version;
-  MetaUtils26::FixedString<N1> description;
-  MetaUtils26::FixedString<N2> version;
-  MetaUtils26::FixedString<N3> license;
-  MetaUtils26::FixedString<N4> source;
-  MetaUtils26::FixedString<N5> package;
-  MetaUtils26::FixedString<N6> origin;
-  MetaUtils26::FixedString<N7> release_datetime;
+  Description<N1> description;
+  PluginVersion<N2> version;
+  License license;
+  SourceModule<N3> source;
+  PackageName<N4> package;
+  Origin<N5> origin;
+  ReleaseDate<N6> release_datetime{""};
 };
 
 template <std::size_t N1, std::size_t N2, std::size_t N3, std::size_t N4,
-          std::size_t N5, std::size_t N6, std::size_t N7>
-PluginDesc(gint, gint, const char (&)[N1], const char (&)[N2],
-           const char (&)[N3], const char (&)[N4], const char (&)[N5],
-           const char (&)[N6], const char (&)[N7])
-    -> PluginDesc<N1, N2, N3, N4, N5, N6, N7>;
+          std::size_t N5>
+PluginDesc(gint, gint, Description<N1>, PluginVersion<N2>, License,
+           SourceModule<N3>, PackageName<N4>, Origin<N5>)
+    -> PluginDesc<N1, N2, N3, N4, N5, 1>;
+
+template <std::size_t N1, std::size_t N2, std::size_t N3, std::size_t N4,
+          std::size_t N5, std::size_t N6>
+PluginDesc(gint, gint, Description<N1>, PluginVersion<N2>, License,
+           SourceModule<N3>, PackageName<N4>, Origin<N5>, ReleaseDate<N6>)
+    -> PluginDesc<N1, N2, N3, N4, N5, N6>;
 
 template <MetaUtils26::FixedString name, PluginDesc desc, typename... Elements>
 class Plugin {
@@ -56,24 +98,32 @@ class Plugin {
   }
 
   static constexpr bool hasNoReleaseDate() {
-    return desc.release_datetime.data[0] == '\0';
+    return desc.release_datetime.text.data[0] == '\0';
   }
 
   inline static GstPluginDesc s_desc{
-      desc.major_version, desc.minor_version, name,         desc.description,
-      registerElements,   desc.version,       desc.license, desc.source,
-      desc.package,       desc.origin,
+      desc.major_version,
+      desc.minor_version,
+      name,
+      desc.description,
+      registerElements,
+      desc.version,
+      licenseName(desc.license),
+      desc.source,
+      desc.package,
+      desc.origin,
       // NULL, not "", when there is no release date
-      hasNoReleaseDate() ? nullptr : static_cast<const char*>(desc.release_datetime),
+      hasNoReleaseDate() ? nullptr
+                         : static_cast<const char*>(desc.release_datetime),
       {}};
 
  public:
   static GstPluginDesc* getDesc() { return &s_desc; }
 
   static void registerPlugin() {
-    gst_plugin_register_static(desc.major_version, desc.minor_version,
-                               name, desc.description, registerElements,
-                               desc.version, desc.license, desc.source,
+    gst_plugin_register_static(desc.major_version, desc.minor_version, name,
+                               desc.description, registerElements, desc.version,
+                               licenseName(desc.license), desc.source,
                                desc.package, desc.origin);
   }
 };

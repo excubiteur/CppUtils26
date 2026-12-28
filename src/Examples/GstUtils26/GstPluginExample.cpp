@@ -26,16 +26,19 @@ enum class[[= flagsEnum]] Effects : unsigned {
 };
 
 class ExampleTransformElement
-    : public TransformBase<ExampleTransformElement, "plugin_template",
-                           TransformDesc{"Plugin", "Generic/Filter",
-                                         "FIXME:Generic Template Filter",
-                                         "AUTHOR_NAME AUTHOR_EMAIL"},
-                           "video/x-raw", "video/x-raw"> {
+    : public TransformBase<
+          ExampleTransformElement, "plugin_template",
+          TransformDesc{LongName{"Plugin"}, Classification{"Generic/Filter"},
+                        Description{"FIXME:Generic Template Filter"},
+                        Author{"AUTHOR_NAME AUTHOR_EMAIL"}},
+          "video/x-raw", "video/x-raw"> {
   // Property getter and setter will pick this up.
-  [[= GetterSetter<"something", NumericPropDesc{"SomeNick", "SomeBlurb", 0, 100,
-                                                0}>]] int m_something;
+  [[= GetterSetter<"something",
+                   NumericPropDesc{Nick{"SomeNick"}, Blurb{"SomeBlurb"}, 0, 100,
+                                   0}>]] int m_something;
 
-  [[= GetterSetter<"effects", PropDesc{"Effects", "Operations applied to bytes",
+  [[= GetterSetter<"effects", PropDesc{Nick{"Effects"},
+                                       Blurb{"Operations applied to bytes"},
                                        Effects{}}>]] Effects m_effects;
 
  public:
@@ -58,9 +61,13 @@ class ExampleTransformElement
   }
 };
 
-constexpr PluginDesc pluginInfo{
-    GST_VERSION_MAJOR, GST_VERSION_MINOR,  "plugin_template",
-    PACKAGE_VERSION,   GST_LICENSE,        "https://example.com",
-    GST_PACKAGE_NAME,  GST_PACKAGE_ORIGIN, ""};
+constexpr PluginDesc pluginInfo{GST_VERSION_MAJOR,
+                                GST_VERSION_MINOR,
+                                Description{"plugin_template"},
+                                PluginVersion{PACKAGE_VERSION},
+                                License::LGPL,
+                                SourceModule{"https://example.com"},
+                                PackageName{GST_PACKAGE_NAME},
+                                Origin{GST_PACKAGE_ORIGIN}};
 
 GSTUTILS26_PLUGIN_EXPORT(pluginInfo, ExampleTransformElement)

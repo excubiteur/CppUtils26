@@ -12,10 +12,12 @@
 
 export module GstUtils26;
 
+export import :Caps;
 export import :Guard;
 export import :EnumType;
 export import :Plugin;
 export import :PropDesc;
+export import :Text;
 export import :TransformBase;
 export import :TransformCommon;
 export import :TransformConcepts;

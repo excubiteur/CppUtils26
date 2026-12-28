@@ -428,8 +428,8 @@ class TransformWrapper {
   }
 
   static void setMetaData(GstElementClass* klass) {
-    gst_element_class_set_metadata(klass, Desc.LongName, Desc.Classification,
-                                   Desc.Description, Desc.Author);
+    gst_element_class_set_metadata(klass, Desc.longName, Desc.classification,
+                                   Desc.description, Desc.author);
   }
 
   static void overrideBaseTransformFunctions(GstBaseTransformClass* klass) {

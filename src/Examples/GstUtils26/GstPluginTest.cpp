@@ -14,30 +14,37 @@ namespace {
 
 enum class Mode { off, fast, high_quality };
 
-enum class [[= flagsEnum]] Channels : unsigned { red = 1, green = 2, blue = 4 };
+enum class[[= flagsEnum]] Channels : unsigned { red = 1, green = 2, blue = 4 };
 
 std::atomic<int> destroyed = 0, buffers = 0;
 
-class Probe : public TransformBase<Probe, "probe",
-                                   TransformDesc{"Probe", "Generic/Filter",
-                                                 "test", "test"}> {
-  [[= GetterSetter<"level", NumericPropDesc{"Level", "l", 0, 100, 7}>]] int
-      level_;
-  [[= GetterSetter<"flag", PropDesc{"Flag", "f", true}>]] bool flag_;
-  [[= GetterSetter<"big", NumericPropDesc{"Big", "b", std::int64_t{-5},
-                                          std::int64_t{1} << 40,
-                                          std::int64_t{3}}>]] std::int64_t big_;
-  [[= GetterSetter<"small", NumericPropDesc{
-                                "Small", "s", std::uint8_t{0}, std::uint8_t{9},
-                                std::uint8_t{4}}>]] std::uint8_t small_;
-  [[= GetterSetter<"gain", NumericPropDesc{"Gain", "g", 0.f, 2.f, 1.f}>]] float
-      gain_;
-  [[= GetterSetter<"label", PropDesc{"Label", "l", "hello"}>]] std::string
-      label_;
-  [[= GetterSetter<"mode", PropDesc{"Mode", "m", Mode::fast}>]] Mode mode_;
-  [[= GetterSetter<"channels", PropDesc{"Channels", "c",
-                                        Channels::red | Channels::blue}>]]
-  Channels channels_;
+class Probe
+    : public TransformBase<Probe, "probe",
+                           TransformDesc{LongName{"Probe"},
+                                         Classification{"Generic/Filter"},
+                                         Description{"test"}, Author{"test"}}> {
+  [[= GetterSetter<"level", NumericPropDesc{Nick{"Level"}, Blurb{"l"}, 0, 100,
+                                            7}>]] int level_;
+  [[= GetterSetter<"flag", PropDesc{Nick{"Flag"}, Blurb{"f"}, true}>]] bool
+      flag_;
+  [[= GetterSetter<"big",
+                   NumericPropDesc{Nick{"Big"}, Blurb{"b"}, std::int64_t{-5},
+                                   std::int64_t{1} << 40,
+                                   std::int64_t{3}}>]] std::int64_t big_;
+  [[= GetterSetter<"small", NumericPropDesc{Nick{"Small"}, Blurb{"s"},
+                                            std::uint8_t{0}, std::uint8_t{9},
+                                            std::uint8_t{4}}>]] std::uint8_t
+      small_;
+  [[= GetterSetter<"gain", NumericPropDesc{Nick{"Gain"}, Blurb{"g"}, 0.f, 2.f,
+                                           1.f}>]] float gain_;
+  [[= GetterSetter<"label", PropDesc{Nick{"Label"}, Blurb{"l"},
+                                     "hello"}>]] std::string label_;
+  [[= GetterSetter<"mode",
+                   PropDesc{Nick{"Mode"}, Blurb{"m"}, Mode::fast}>]] Mode mode_;
+  [[= GetterSetter<"channels",
+                   PropDesc{Nick{"Channels"}, Blurb{"c"},
+                            Channels::red | Channels::blue}>]] Channels
+      channels_;
   [[= GetterSetter<"bare">]] unsigned bare_;
   [[= Getter<"frames">]] std::uint64_t frames_;
   int scale_;
@@ -45,8 +52,8 @@ class Probe : public TransformBase<Probe, "probe",
   std::string canary_ = std::string(64, 'x');
 
  public:
-  [[= Getter<"scale", NumericPropDesc{"Scale", "s", 1, 10, 2}>]] int scale()
-      const {
+  [[= Getter<"scale", NumericPropDesc{Nick{"Scale"}, Blurb{"s"}, 1, 10,
+                                      2}>]] int scale() const {
     return scale_;
   }
   [[= Setter<"scale">]] void setScale(int v) { scale_ = v; }
@@ -63,9 +70,12 @@ class Probe : public TransformBase<Probe, "probe",
   ~Probe() { ++destroyed; }
 };
 
-class Empty : public TransformBase<Empty, "empty",
-                                   TransformDesc{"Empty", "Generic/Filter",
-                                                 "test", "test"}> {};
+class Empty
+    : public TransformBase<Empty, "empty",
+                           TransformDesc{LongName{"Empty"},
+                                         Classification{"Generic/Filter"},
+                                         Description{"test"}, Author{"test"}}> {
+};
 
 // ------------------------------------------------------------
 // Test support

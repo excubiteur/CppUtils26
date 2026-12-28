@@ -12,42 +12,40 @@
 
 module;
 
-#include <gst/gst.h>
-
 #include <glib-object.h>
+#include <gst/gst.h>
 
 export module GstUtils26:PropDesc;
 
 import std;
 import :EnumType;
+export import :Text;
 export import MetaUtils26;
 
 export namespace GstUtils26 {
 
 template <typename T, std::size_t N1, std::size_t N2>
 struct PropDesc {
-  MetaUtils26::FixedString<N1> nick;
-  MetaUtils26::FixedString<N2> blurb;
+  Nick<N1> nick;
+  Blurb<N2> blurb;
   T defaultValue;
   guint flags{};  // e.g. GST_PARAM_MUTABLE_READY
 };
 
 template <typename T, std::size_t N1, std::size_t N2>
-PropDesc(const char (&)[N1], const char (&)[N2], T, guint = 0)
-    -> PropDesc<T, N1, N2>;
+PropDesc(Nick<N1>, Blurb<N2>, T, guint = 0) -> PropDesc<T, N1, N2>;
 
 // String properties: the default is stored as a FixedString so that the
 // descriptor stays usable as a template argument.
 template <std::size_t N1, std::size_t N2, std::size_t N3>
-PropDesc(const char (&)[N1], const char (&)[N2], const char (&)[N3],
-         guint = 0)
+PropDesc(Nick<N1>, Blurb<N2>, const char (&)[N3], guint = 0)
     -> PropDesc<MetaUtils26::FixedString<N3>, N1, N2>;
 
 // Initialiser order: nick, blurb, min, max, default, flags
 template <typename T, std::size_t N1, std::size_t N2>
 struct NumericPropDesc {
-  MetaUtils26::FixedString<N1> nick;
-  MetaUtils26::FixedString<N2> blurb;
+  Nick<N1> nick;
+  Blurb<N2> blurb;
   T min;
   T max;
   T defaultValue;
@@ -55,8 +53,7 @@ struct NumericPropDesc {
 };
 
 template <typename T, std::size_t N1, std::size_t N2>
-NumericPropDesc(const char (&)[N1], const char (&)[N2], T, T, T,
-                guint = 0)
+NumericPropDesc(Nick<N1>, Blurb<N2>, T, T, T, guint = 0)
     -> NumericPropDesc<T, N1, N2>;
 
 // Convert a descriptor's default to the property's type
@@ -82,8 +79,7 @@ GParamSpec* numeric(Make make, const gchar* name, const gchar* nick,
                 flags);
   } else {  // unannotated or plain PropDesc: full range of T
     T fallback{};
-    if constexpr (requires { desc.defaultValue; })
-      fallback = desc.defaultValue;
+    if constexpr (requires { desc.defaultValue; }) fallback = desc.defaultValue;
     return make(name, nick, blurb, std::numeric_limits<T>::lowest(),
                 std::numeric_limits<T>::max(), fallback, flags);
   }
@@ -108,8 +104,7 @@ GParamSpec* paramSpec(const gchar* name, GParamFlags flags) {
     gboolean fallback = FALSE;
     if constexpr (requires { desc.defaultValue; }) fallback = desc.defaultValue;
     return g_param_spec_boolean(name, nick, blurb, fallback, flags);
-  }
-  else if constexpr (std::is_same_v<T, gint8>)
+  } else if constexpr (std::is_same_v<T, gint8>)
     return numeric<T>(g_param_spec_char, name, nick, blurb, desc, flags);
   else if constexpr (std::is_same_v<T, guint8>)
     return numeric<T>(g_param_spec_uchar, name, nick, blurb, desc, flags);

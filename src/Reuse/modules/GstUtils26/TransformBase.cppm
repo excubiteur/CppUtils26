@@ -12,14 +12,14 @@
 
 module;
 
-#include <gst/gst.h>
-
 #include <gst/base/gstbasetransform.h>
+#include <gst/gst.h>
 
 export module GstUtils26:TransformBase;
 
 import std;
 import :TransformCommon;
+export import :Text;
 export import MetaUtils26;
 
 export namespace GstUtils26 {
@@ -31,15 +31,15 @@ using MetaUtils26::SetterOnly;
 
 template <std::size_t N1, std::size_t N2, std::size_t N3, std::size_t N4>
 struct TransformDesc {
-  MetaUtils26::FixedString<N1> LongName;
-  MetaUtils26::FixedString<N2> Classification;
-  MetaUtils26::FixedString<N3> Description;
-  MetaUtils26::FixedString<N4> Author;
+  LongName<N1> longName;
+  Classification<N2> classification;
+  Description<N3> description;
+  Author<N4> author;
 };
 
 template <std::size_t N1, std::size_t N2, std::size_t N3, std::size_t N4>
-TransformDesc(const char (&)[N1], const char (&)[N2], const char (&)[N3],
-              const char (&)[N4]) -> TransformDesc<N1, N2, N3, N4>;
+TransformDesc(LongName<N1>, Classification<N2>, Description<N3>, Author<N4>)
+    -> TransformDesc<N1, N2, N3, N4>;
 
 template <typename T, MetaUtils26::FixedString name, auto desc,
           MetaUtils26::FixedString sink_caps = "ANY",
@@ -83,18 +83,15 @@ class TransformBase {
   // ------------------------------------------------------------
 
   gboolean is_in_place() const {
-    return gst_base_transform_is_in_place(
-        getParent());
+    return gst_base_transform_is_in_place(getParent());
   }
 
   gboolean is_passthrough() const {
-    return gst_base_transform_is_passthrough(
-        getParent());
+    return gst_base_transform_is_passthrough(getParent());
   }
 
   gboolean is_qos_enabled() const {
-    return gst_base_transform_is_qos_enabled(
-        getParent());
+    return gst_base_transform_is_qos_enabled(getParent());
   }
 
   void set_in_place(gboolean in_place) {

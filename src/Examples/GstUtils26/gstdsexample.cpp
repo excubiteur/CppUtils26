@@ -20,13 +20,15 @@
  * DEALINGS IN THE SOFTWARE.
  */
 
+// Based on
+// https://github.com/NVIDIA/DeepStream/tree/main/src/gst-plugins/gst-dsexample
+
 // Rewritten on GstUtils26
 
+#include <GstUtils26/PluginExport.h>
 #include <cuda_runtime.h>
 #include <gst/gst.h>
 #include <gst/video/video.h>
-
-#include <GstUtils26/PluginExport.h>
 
 #include "gstnvdsmeta.h"
 #include "nvbufsurface.h"
@@ -78,51 +80,55 @@ bool ok(const std::expected<void, std::string>& result, std::string_view what,
   return false;
 }
 
+// Sink and source pads accept the same
+constexpr auto DsCaps = RawVideoCaps<MemoryFeature::NVMM, VideoFormat::NV12,
+                                     VideoFormat::RGBA, VideoFormat::I420>;
 
 class DsExample
     : public TransformBase<
           DsExample, "dsexample",
           TransformDesc{
-              "DsExample plugin", "DsExample Plugin",
-              "Process a 3rdparty example algorithm on objects / full frame",
-              "NVIDIA Corporation. Post on Deepstream for Tesla forum for any "
-              "queries @ https://devtalk.nvidia.com/default/board/209/"},
-          "video/x-raw(memory:NVMM), format=(string){ NV12, RGBA, I420 }, "
-          "width=(int)[ 1, 2147483647 ], height=(int)[ 1, 2147483647 ], "
-          "framerate=(fraction)[ 0/1, 2147483647/1 ]",
-          "video/x-raw(memory:NVMM), format=(string){ NV12, RGBA, I420 }, "
-          "width=(int)[ 1, 2147483647 ], height=(int)[ 1, 2147483647 ], "
-          "framerate=(fraction)[ 0/1, 2147483647/1 ]"> {
+              LongName{"DsExample plugin"}, Classification{"DsExample Plugin"},
+              Description{"Process a 3rdparty example algorithm on objects / "
+                          "full frame"},
+              Author{"NVIDIA Corporation. Post on Deepstream for Tesla forum "
+                     "for any queries @ "
+                     "https://devtalk.nvidia.com/default/board/209/"}},
+          DsCaps, DsCaps> {
   // ---- properties: declaration, range and default in one place ----
-  [[= GetterSetter<
-        "unique-id",
-        NumericPropDesc{"Unique ID",
-                        "Unique ID for the element. Can be used to identify "
-                        "output of the element",
-                        0u, G_MAXUINT, 15u}>]] unsigned uniqueId_;
+  [[= GetterSetter<"unique-id",
+                   NumericPropDesc{
+                       Nick{"Unique ID"},
+                       Blurb{
+                           "Unique ID for the element. Can be used to identify "
+                           "output of the element"},
+                       0u, G_MAXUINT, 15u}>]] unsigned uniqueId_;
 
   [[= GetterSetter<"processing-width",
-                   NumericPropDesc{"Processing Width",
-                                   "Width of the input buffer to algorithm", 1,
-                                   int{G_MAXUINT16}, 640,
-                                   GST_PARAM_MUTABLE_READY}>]] int width_;
+                   NumericPropDesc{
+                       Nick{"Processing Width"},
+                       Blurb{"Width of the input buffer to algorithm"}, 1,
+                       int{G_MAXUINT16}, 640, GST_PARAM_MUTABLE_READY}>]] int
+      width_;
 
   [[= GetterSetter<"processing-height",
-                   NumericPropDesc{"Processing Height",
-                                   "Height of the input buffer to algorithm",
-                                   1, int{G_MAXUINT16}, 480,
-                                   GST_PARAM_MUTABLE_READY}>]] int height_;
+                   NumericPropDesc{
+                       Nick{"Processing Height"},
+                       Blurb{"Height of the input buffer to algorithm"}, 1,
+                       int{G_MAXUINT16}, 480, GST_PARAM_MUTABLE_READY}>]] int
+      height_;
 
   [[= GetterSetter<"full-frame",
-                   PropDesc{"Full frame",
-                            "Enable to process full frame or disable to "
-                            "process objects detected by primary detector",
-                            true}>]] bool fullFrame_;
+                   PropDesc{
+                       Nick{"Full frame"},
+                       Blurb{"Enable to process full frame or disable to "
+                             "process objects detected by primary detector"},
+                       true}>]] bool fullFrame_;
 
-  [[= GetterSetter<"gpu-id",
-                   NumericPropDesc{"Set GPU Device ID", "Set GPU Device ID",
-                                   0u, G_MAXUINT, 0u,
-                                   GST_PARAM_MUTABLE_READY}>]] unsigned gpuId_;
+  [[= GetterSetter<"gpu-id", NumericPropDesc{
+                                 Nick{"Set GPU Device ID"},
+                                 Blurb{"Set GPU Device ID"}, 0u, G_MAXUINT, 0u,
+                                 GST_PARAM_MUTABLE_READY}>]] unsigned gpuId_;
 
   std::optional<NvUtils26::RoiPreprocessor> preprocessor_;
 
@@ -134,8 +140,7 @@ class DsExample
 
   DsExample() {
     [[maybe_unused]] static const bool once = [] {
-      GST_DEBUG_CATEGORY_INIT(gst_dsexample_debug, "dsexample", 0,
-                              "dsexample plugin");
+      GST_DEBUG_CATEGORY_INIT(gst_dsexample_debug, Name, 0, "dsexample plugin");
       g_setenv("DS_NEW_BUFAPI", "1", TRUE);
       return true;
     }();
@@ -149,10 +154,8 @@ class DsExample
         Width{static_cast<std::uint16_t>(width_)},
         Height{static_cast<std::uint16_t>(height_)}};
 
-    auto made =
-        NvUtils26::checkResult(cudaSetDevice(gpuId_)).and_then([&] {
-          return NvUtils26::RoiPreprocessor::create(output, gpuId_);
-        });
+    auto made = setDevice().and_then(
+        [&] { return NvUtils26::RoiPreprocessor::create(output, gpuId_); });
     if (!made) {
       GST_ERROR_OBJECT(element(), "%s", made.error().c_str());
       return FALSE;
@@ -167,15 +170,12 @@ class DsExample
   }
 
   gboolean set_caps(GstCaps*, GstCaps*) {
-    return ok(NvUtils26::checkResult(cudaSetDevice(gpuId_)),
-              "Unable to set cuda device");
+    return ok(setDevice(), "Unable to set cuda device");
   }
 
   GstFlowReturn transform_ip(GstBuffer* buffer) {
     ++frameNum_;
-    if (!ok(NvUtils26::checkResult(cudaSetDevice(gpuId_)),
-            "Unable to set cuda device"))
-      return GST_FLOW_ERROR;
+    if (!ok(setDevice(), "Unable to set cuda device")) return GST_FLOW_ERROR;
 
     const BufferMap map{buffer};
     if (!map) return GST_FLOW_ERROR;
@@ -196,6 +196,10 @@ class DsExample
   }
 
  private:
+  std::expected<void, std::string> setDevice() const {
+    return NvUtils26::checkResult(cudaSetDevice(gpuId_));
+  }
+
   bool onOurGpu(const NvUtils26::SurfaceBatch& surface) {
     if (!surface.isDeviceMemory() || surface.gpuId() == gpuId_) return true;
     GST_ELEMENT_ERROR(
@@ -238,8 +242,8 @@ class DsExample
 
       for (auto* object :
            NvUtils26::listOf<NvDsObjectMeta>(frame->obj_meta_list)) {
-        const auto crop = ImageUtils26::clip(
-            NvUtils26::toBox(object->rect_params), *size);
+        const auto crop =
+            ImageUtils26::clip(NvUtils26::toBox(object->rect_params), *size);
         if (!crop || crop->width < MinObjectWidth ||
             crop->height < MinObjectHeight)
           continue;
@@ -248,8 +252,7 @@ class DsExample
         if (!*scale) continue;
         const auto found = detect(preprocessor_->image(), false);
         if (!found.empty())
-          NvUtils26::addClassification(*object, uniqueId_,
-                                       found.front().label);
+          NvUtils26::addClassification(*object, uniqueId_, found.front().label);
       }
     }
     return GST_FLOW_OK;
@@ -264,13 +267,13 @@ class DsExample
 constexpr PluginDesc pluginInfo{
     GST_VERSION_MAJOR,
     GST_VERSION_MINOR,
-    "NVIDIA example plugin for integration with DeepStream on DGPU",
-    DS_VERSION,
-    "Proprietary",
-    "dsexample",
-    "NVIDIA DeepStream 3rdparty IP integration example plugin",
-    "http://nvidia.com/",
-    ""};
+    Description{
+        "NVIDIA example plugin for integration with DeepStream on DGPU"},
+    PluginVersion{DS_VERSION},
+    License::Proprietary,
+    SourceModule{"dsexample"},
+    PackageName{"NVIDIA DeepStream 3rdparty IP integration example plugin"},
+    Origin{"http://nvidia.com/"}};
 
 }  // namespace
 
