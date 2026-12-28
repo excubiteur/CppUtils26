@@ -22,7 +22,8 @@ module;
 
 export module GstUtils26:EnumType;
 
-export namespace GstUtils26 {
+// Not exported: invisible to importers.
+namespace GstUtils26 {
 
 namespace Private {
 
@@ -44,6 +45,10 @@ consteval const char* nickName(std::meta::info enumerator) {
 }
 
 }  // namespace Private
+
+}  // namespace GstUtils26
+
+export namespace GstUtils26 {
 
 template <typename E>
   requires std::is_enum_v<E>

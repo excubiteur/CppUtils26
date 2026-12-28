@@ -54,7 +54,8 @@ import :LinearVar;
 
 
 
-export namespace SafeArray26 {
+// Not exported: invisible to importers.
+namespace SafeArray26 {
 
 namespace Private {
 
@@ -315,6 +316,10 @@ inline constexpr std::size_t type_block_index_v =
     type_block_index_impl<T, 0, Blocks...>();
 
 }  // namespace Private
+
+}  // namespace SafeArray26
+
+export namespace SafeArray26 {
 
 // -----------------------------------------------------------------------------
 // Data

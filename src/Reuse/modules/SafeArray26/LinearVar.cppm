@@ -47,6 +47,11 @@ class IndexedLinearVarBase {
 template <MetaUtils26::FixedString UniqueName>
 struct LinearModel {};
 
+}  // namespace SafeArray26
+
+// Not exported: invisible to importers.
+namespace SafeArray26 {
+
 namespace Private {
 template <class T>
 concept Arithmetic = std::is_arithmetic_v<std::remove_cvref_t<T>>;
@@ -62,6 +67,10 @@ template <class Index, class Set>
   }
 }
 }  // namespace Private
+
+}  // namespace SafeArray26
+
+export namespace SafeArray26 {
 
 // Typed view of a block of solver columns. A LinearVar is a (variable, index
 // tuple, scalar coefficient) term; assigning an expression writes its

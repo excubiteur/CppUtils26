@@ -66,6 +66,11 @@ T defaultAs(const D& value) {
     return static_cast<T>(value);
 }
 
+}  // namespace GstUtils26
+
+// Not exported: invisible to importers.
+namespace GstUtils26 {
+
 namespace Private {
 template <typename T, typename Make, typename Desc>
 GParamSpec* numeric(Make make, const gchar* name, const gchar* nick,
@@ -82,6 +87,10 @@ GParamSpec* numeric(Make make, const gchar* name, const gchar* nick,
   }
 }
 }  // namespace Private
+
+}  // namespace GstUtils26
+
+export namespace GstUtils26 {
 
 template <typename T, auto desc>
 GParamSpec* paramSpec(const gchar* name, GParamFlags flags) {

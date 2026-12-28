@@ -28,7 +28,8 @@ import :TransformConcepts;
 import :Value;
 export import MetaUtils26;
 
-export namespace GstUtils26 {
+// Not exported: invisible to importers.
+namespace GstUtils26 {
 
 namespace Private {
 consteval bool declaresFunction(std::meta::info type, std::string_view name) {
@@ -40,6 +41,10 @@ consteval bool declaresFunction(std::meta::info type, std::string_view name) {
   return false;
 }
 }  // namespace Private
+
+}  // namespace GstUtils26
+
+export namespace GstUtils26 {
 
 // A function with a vfunc's name but the wrong signature (or access) would
 // otherwise be silently ignored.

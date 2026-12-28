@@ -97,6 +97,11 @@ class DistanceTransformPBABuffer : public ImageUtils26::DataSpec<Npp8u> {
   void* m_memory{};
 };
 
+}  // namespace NvUtils26
+
+// Not exported: invisible to importers.
+namespace NvUtils26 {
+
 namespace FilteringPrivate {
 
 template <typename T>
@@ -130,6 +135,10 @@ std::pair<Npp16s*, int> StridedPlane(T&& buffer) {
 }
 
 }  // namespace FilteringPrivate
+
+}  // namespace NvUtils26
+
+export namespace NvUtils26 {
 
 // voronoi, voronoiIndices, manhattanDistances and transform are each either a
 // device buffer or std::nullopt. ROI is the whole source image.

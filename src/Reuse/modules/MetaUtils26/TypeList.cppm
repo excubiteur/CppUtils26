@@ -29,7 +29,8 @@ import :FixedString;
 
 
 
-export namespace MetaUtils26 {
+// Not exported: invisible to importers.
+namespace MetaUtils26 {
 
 namespace Private
 {
@@ -49,6 +50,10 @@ struct TypeListBase<T, Ts...>
 };
 
 }
+
+}  // namespace MetaUtils26
+
+export namespace MetaUtils26 {
 
 template <typename... Ts>
 class TypeList : public Private::TypeListBase<Ts...> {

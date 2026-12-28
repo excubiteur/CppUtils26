@@ -159,6 +159,11 @@ concept IsChannels = IsFixedChannels<T> || std::same_as<Channels, T>;
 /////////////////////////////////////////////////////////////////
 // Strongly Typed Values - for convenience in client code
 
+}  // namespace ImageUtils26
+
+// Not exported: invisible to importers.
+namespace ImageUtils26 {
+
 namespace TypedValuesPrivate {
 
 template <std::size_t V>
@@ -197,6 +202,10 @@ constexpr auto GetHeightValue(std::convertible_to<std::uint16_t> auto v) {
 }
 
 }  // namespace TypedValuesPrivate
+
+}  // namespace ImageUtils26
+
+export namespace ImageUtils26 {
 
 template <auto V>
   requires(std::convertible_to<decltype(V), std::uint16_t> ||

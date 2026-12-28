@@ -91,6 +91,11 @@ struct PropertyEntry {
   using Def = DefT;
 };
 
+}  // namespace MetaUtils26
+
+// Not exported: invisible to importers.
+namespace MetaUtils26 {
+
 namespace Private {
 
 template <auto Tag>
@@ -193,6 +198,10 @@ consteval std::meta::info ReflectProperties() {
 }
 
 }  // namespace Private
+
+}  // namespace MetaUtils26
+
+export namespace MetaUtils26 {
 
 template <typename T>
 using Properties = typename[:Private::ReflectProperties<T>():];
