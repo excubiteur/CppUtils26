@@ -54,6 +54,8 @@ find_package(mp-units REQUIRED)
 
 find_package(highs REQUIRED)
 
+find_package(scip REQUIRED)
+
 find_package(ffmpeg REQUIRED)
 
 find_package(live555 REQUIRED)
@@ -147,13 +149,11 @@ add_partitioned_module_library(SafeArray26)
 target_link_libraries(SafeArray26 PUBLIC MetaUtils26)
 
 add_module_library(SafeArray26Highs ${MODULE_DIR}/SafeArray26/HighsColumns.cppm)
-target_link_libraries(SafeArray26Highs PUBLIC SafeArray26 highs::highs)
+target_link_libraries(SafeArray26Highs PUBLIC SafeArray26 highs::highs scip::scip)
 
-if(SCIP_FOUND)
-    add_module_library(SafeArray26Scip ${MODULE_DIR}/SafeArray26/ScipColumns.cppm)
-    target_include_directories(SafeArray26Scip PUBLIC ${SCIP_INCLUDE_DIRS})
-    target_link_libraries(SafeArray26Scip PUBLIC SafeArray26 ${SCIP_LIBRARIES})
-endif()
+add_module_library(SafeArray26Scip ${MODULE_DIR}/SafeArray26/ScipColumns.cppm)
+target_include_directories(SafeArray26Scip PUBLIC ${SCIP_INCLUDE_DIRS})
+target_link_libraries(SafeArray26Scip PUBLIC SafeArray26 ${SCIP_LIBRARIES})
 
 # ---------------------------------------------------------------------------
 # Examples
@@ -250,23 +250,19 @@ target_link_libraries(live555Async26 PRIVATE  live555::live555 boost::boost ffmp
     ffmpeg::avutil
     ffmpeg::swscale)
 
-add_executable(Experiment2 src/ToDo/Experiment2.cpp)
-target_link_libraries(Experiment2 PRIVATE  boost::boost)
-
 add_executable(HiGHGS_prod src/Examples/HiGHGS/prod.cpp)
 target_link_libraries(HiGHGS_prod PRIVATE SafeArray26Highs)
 enable_testing()
 add_test(NAME HiGHGS_prod COMMAND HiGHGS_prod)
 
 # The AMPL book examples solve each model with both backends.
-if(TARGET SafeArray26Scip)
-    foreach(model steelpl2 transp3 multmip3 sched multmip1)
-        add_executable(AMPL_${model} src/Examples/AMPL/${model}.cpp)
-        target_link_libraries(AMPL_${model} PRIVATE
-            SafeArray26Highs SafeArray26Scip)
-        add_test(NAME AMPL_${model} COMMAND AMPL_${model})
-    endforeach()
-endif()
+foreach(model steelpl2 transp3 multmip3 sched multmip1)
+    add_executable(AMPL_${model} src/Examples/AMPL/${model}.cpp)
+    target_link_libraries(AMPL_${model} PRIVATE
+         SafeArray26Highs SafeArray26Scip)
+    add_test(NAME AMPL_${model} COMMAND AMPL_${model})
+endforeach()
+
 add_executable(StringConverter26Tests src/Examples/StringConverter26/StringConverter26Tests.cpp)
 target_link_libraries(StringConverter26Tests PRIVATE StringConverter26)
 target_compile_options(StringConverter26Tests PRIVATE -Wall -Wextra)
