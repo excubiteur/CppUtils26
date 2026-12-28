@@ -24,6 +24,7 @@ export import MetaUtils26;
 export import ImageUtils26;
 import :IppError;
 import :Reflect;
+import IppUtils26.Ippcv;
 
 export namespace IppUtils26 {
 
@@ -61,19 +62,16 @@ std::expected<IppResult, std::string> DistanceTransform(
     const ImageUtils26::ImageBufferAdaptor<InputDataType, C, Width, Height>& src,
     ImageUtils26::ImageBufferAdaptor<OutputDataType, C, Width, Height>& transform,
     DistanceTransformBuffer<Width, Height>& scratch) {
-  static constexpr auto func = MetaUtils26::FindGlobalFunction(
+  static constexpr const char* name = std::define_static_string(
       GetFunctionName<InputDataType, OutputDataType, C>(
           "TrueDistanceTransform"));
-  static_assert(std::meta::is_function(func),
-                "Input/Output format combo not found!");
 
   if (auto state = scratch.state(); !state)
     return std::unexpected{state.error()};
 
-  return checkStatus([:func:](src.ptr(), src.step(), transform.ptr(),
-                              transform.step(),
-                              IppiSize{Width.value, Height.value},
-                              scratch.ptr()));
+  return checkStatus(callIppcv<name>(
+      src.ptr(), src.step(), transform.ptr(), transform.step(),
+      IppiSize{Width.value, Height.value}, scratch.ptr()));
 }
 
 // NPP writes the truncated transform directly. With IPP it is a conversion.

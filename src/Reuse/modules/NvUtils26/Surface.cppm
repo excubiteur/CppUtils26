@@ -22,6 +22,11 @@ export module NvUtils26.Surface;
 
 import std;
 export import NvUtils26;
+#ifdef __aarch64__
+import ArmUtils26;
+#else
+import IppUtils26;
+#endif
 
 export namespace NvUtils26 {
 
@@ -232,11 +237,13 @@ class RoiPreprocessor {
                       -> std::expected<void, std::string> {
           const auto pixels = mapped.pixels();
           const Image bgr = image();
-          if (!ImageUtils26::rgbaToBgr(
-                  {pixels.ptr(), m_output, pixels.strideInBytes()},
-                  {bgr.ptr(), m_output, bgr.rowSizeInBytes()}))
-            return std::unexpected{"rgbaToBgr: size mismatch"};
-          return {};
+#ifdef __aarch64__
+          return ArmUtils26::rgbaToBgr(
+#else
+          return IppUtils26::rgbaToBgr(
+#endif
+              {pixels.ptr(), m_output, pixels.strideInBytes()},
+              {bgr.ptr(), m_output, bgr.rowSizeInBytes()});
         })
 #ifdef __aarch64__
         // Placeholder for CUDA-EGL interop, as in the original

@@ -60,9 +60,11 @@ find_package(live555 REQUIRED)
 
 find_package(CUDAToolkit REQUIRED)
 
-set(IPP_DIR /opt/intel/oneapi/ipp/latest/lib/cmake/ipp)
-set(IPP_SHARED OFF)              # static; ON for shared
-find_package(IPP CONFIG REQUIRED)  # uppercase IPP
+if(NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+    set(IPP_DIR /opt/intel/oneapi/ipp/latest/lib/cmake/ipp)
+    set(IPP_SHARED OFF)              # static; ON for shared
+    find_package(IPP CONFIG REQUIRED)  # uppercase IPP
+endif()
 
 find_package(PkgConfig REQUIRED)
 
@@ -119,10 +121,17 @@ target_link_libraries(NvUtils26 PUBLIC
     CUDA::nppitc
     CUDA::npps)
 
-add_partitioned_module_library(IppUtils26)
-target_link_libraries(IppUtils26 PUBLIC
-    ImageUtils26
-    IPP::ippcv IPP::ippcc IPP::ippi IPP::ipps IPP::ippvm IPP::ippcore)
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+    add_partitioned_module_library(ArmUtils26)
+    target_link_libraries(ArmUtils26 PUBLIC ImageUtils26)
+    set(COLOR_LIBRARY ArmUtils26)
+else()
+    add_partitioned_module_library(IppUtils26)
+    target_link_libraries(IppUtils26 PUBLIC
+        ImageUtils26
+        IPP::ippcv IPP::ippcc IPP::ippi IPP::ipps IPP::ippvm IPP::ippcore)
+    set(COLOR_LIBRARY IppUtils26)
+endif()
 
 add_partitioned_module_library(GstUtils26)
 target_include_directories(GstUtils26 PUBLIC ${INCLUDE_DIR})
@@ -153,9 +162,11 @@ add_executable(NPPDistanceTransform src/Examples/NPPDistanceTransform.cpp)
 
 target_link_libraries(NPPDistanceTransform PRIVATE NvUtils26 magic_enum::magic_enum)
 
-add_executable(IPPDistanceTransform src/Examples/IPPDistanceTransform.cpp)
+if(TARGET IppUtils26)
+    add_executable(IPPDistanceTransform src/Examples/IPPDistanceTransform.cpp)
 
-target_link_libraries(IPPDistanceTransform PRIVATE IppUtils26)
+    target_link_libraries(IPPDistanceTransform PRIVATE IppUtils26)
+endif()
 
 add_executable(ExpectedTuple src/Examples/ExpectedTuple.cpp)
 
@@ -200,6 +211,7 @@ target_include_directories(NvUtils26Surface SYSTEM PUBLIC
         ${DEEPSTREAM_INCLUDE_DIR})
 target_link_libraries(NvUtils26Surface PUBLIC
         NvUtils26
+        ${COLOR_LIBRARY}
         ${DEEPSTREAM_nvbufsurface}
         ${DEEPSTREAM_nvbufsurftransform})
 
@@ -269,3 +281,6 @@ foreach(test Geometry Guard)
 endforeach()
 target_link_libraries(GeometryTests PRIVATE ImageUtils26)
 target_link_libraries(GuardTests PRIVATE GstUtils26)
+add_executable(ColorConversionTests src/Tests/ColorConversionTests.cpp)
+target_link_libraries(ColorConversionTests PRIVATE ${COLOR_LIBRARY})
+add_test(NAME ColorConversion COMMAND ColorConversionTests)

@@ -12,6 +12,7 @@
 
 export module IppUtils26;
 
+export import :ColorConversion;
 export import :DataType;
 export import :Filtering;
 export import :IppError;
