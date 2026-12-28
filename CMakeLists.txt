@@ -202,8 +202,7 @@ target_include_directories(GstDsExample SYSTEM PRIVATE
 target_link_libraries(GstDsExample PRIVATE
         PkgConfig::GSTVIDEO
         ${DEEPSTREAM_LIBRARIES}
-        CUDA::cudart
-        CUDA::nppc)
+        NvUtils26)
 target_compile_definitions(GstDsExample PRIVATE DS_VERSION="4.0.1")
 set_property(TARGET GstDsExample APPEND PROPERTY
         INSTALL_RPATH ${DEEPSTREAM_DIR}/lib)

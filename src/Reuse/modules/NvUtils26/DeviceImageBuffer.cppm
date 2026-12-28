@@ -30,12 +30,14 @@ class DeviceImageBuffer
       public ImageUtils26::ImageBufferBase<DataTypeT, ChannelsT, WidthT,
                                            HeightT> {
  public:
+  // For extents known only at run time; fixed ones ignore their argument
   DeviceImageBuffer(
-      auto, auto, auto, auto,
+      const auto& channels, const auto& width, const auto& height,
       std::optional<cudaStream_t> allocationStream = std::nullopt,
       std::optional<cudaStream_t> deallocationStream = std::nullopt)
       : DeviceBuffer<Allocator>(deallocationStream),
-        ImageUtils26::ImageBufferBase<DataTypeT, ChannelsT, WidthT, HeightT>() {
+        ImageUtils26::ImageBufferBase<DataTypeT, ChannelsT, WidthT, HeightT>(
+            channels, width, height) {
     init(allocationStream);
   }
 
@@ -52,16 +54,16 @@ class DeviceImageBuffer
   std::expected<HostBufferType, std::string> toHost(
       std::span<DataTypeT> memory,
       std::optional<cudaStream_t> stream = std::nullopt) const {
-    return this->template copyToHost<HostBufferType>(memory, stream);
+    return this->copyToHost(
+        HostBufferType{memory, this->channels(), this->width(), this->height()},
+        memory, stream);
   }
 
   DataTypeT* ptr() { return reinterpret_cast<DataTypeT*>(this->memory()); }
 
  private:
   void init(std::optional<cudaStream_t> allocationStream) {
-    auto size = (ImageUtils26::SizeOfPixelChannel<DataTypeT> * this->channels() * this->width() * this->height()).value;
-
-    this->allocate(allocationStream, size);
+    this->allocate(allocationStream, this->sizeInBytes());
   }
 };
 

@@ -40,11 +40,13 @@ class HostImageBuffer
       std::optional<cudaStream_t> deallocationStream = std::nullopt) const {
     using CurrentDeviceBufferType = DeviceBufferType<Allocator>;
 
-    CurrentDeviceBufferType buffer(allocationStream, deallocationStream);
+    CurrentDeviceBufferType buffer(this->channels(), this->width(),
+                                   this->height(), allocationStream,
+                                   deallocationStream);
 
     return buffer.state()
         .and_then([this, &buffer, &allocationStream] { 
-          constexpr auto size = (ImageUtils26::SizeOfPixelChannel<DataTypeT> * ChannelsT * WidthT * HeightT).value;
+          const auto size = this->sizeInBytes();
 
           if (allocationStream)
             return checkResult(cudaMemcpyAsync(

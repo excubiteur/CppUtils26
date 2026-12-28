@@ -34,8 +34,13 @@
 
 import std;
 import GstUtils26;
+import MetaUtils26;
+import NvUtils26;
 
 using namespace GstUtils26;
+using ImageUtils26::Height;
+using ImageUtils26::StrideInBytes;
+using ImageUtils26::Width;
 
 GST_DEBUG_CATEGORY_STATIC(gst_dsexample_debug);
 #define GST_CAT_DEFAULT gst_dsexample_debug
@@ -59,16 +64,22 @@ using CudaStream =
 using HostBuffer = Handle<void, cudaFreeHost>;
 using Surface = Handle<NvBufSurface, NvBufSurfaceDestroy>;
 
-using Bgr = std::mdspan<std::uint8_t,
-                        std::extents<std::size_t, std::dynamic_extent,
-                                     std::dynamic_extent, RgbBytesPerPixel>>;
+constexpr auto C3 = ImageUtils26::Channels::C3;
+constexpr auto C4 = ImageUtils26::Channels::C4;
+
+// Sizes are known only at run time: they come from properties and surfaces
+using BgrImage = NvUtils26::HostImageBuffer<std::uint8_t, C3>;
+using PitchedBytes = NvUtils26::HostStridedDataBuffer<std::uint8_t>;
 
 // Drop alpha and the row padding, and swap red and blue
-void rgbaToBgr(const std::uint8_t* rgba, std::size_t pitch, Bgr bgr) {
-  for (std::size_t y = 0; y < bgr.extent(0); ++y, rgba += pitch)
-    for (std::size_t x = 0; x < bgr.extent(1); ++x)
-      for (std::size_t c = 0; c < RgbBytesPerPixel; ++c)
-        bgr[y, x, c] = rgba[x * RgbaBytesPerPixel + 2 - c];
+void rgbaToBgr(const PitchedBytes& rgba, const BgrImage& bgr) {
+  const std::uint8_t* row = rgba.ptr();
+  std::uint8_t* out = bgr.ptr();
+  for (int y = 0; y < bgr.height().value;
+       ++y, row += rgba.strideInBytes().value)
+    for (int x = 0; x < bgr.width().value; ++x, out += RgbBytesPerPixel)
+      for (int c = 0; c < RgbBytesPerPixel; ++c)
+        out[c] = row[x * RgbaBytesPerPixel + 2 - c];
 }
 
 struct Detection {
@@ -77,8 +88,8 @@ struct Detection {
 };
 
 // Stand-in for the real detector or classifier: fakes its results
-std::vector<Detection> detect(Bgr image, bool fullFrame) {
-  const int h = image.extent(0), w = image.extent(1);
+std::vector<Detection> detect(const BgrImage& image, bool fullFrame) {
+  const int h = image.height().value, w = image.width().value;
   if (fullFrame)
     return {{w / 8, h / 8, w / 8, h / 8, "Obj0"},
             {w / 2, h / 2, w / 8, h / 8, "Obj1"}};
@@ -106,12 +117,34 @@ class BufferMap {
   }
 };
 
-bool cudaOk(cudaError_t status, std::string_view what,
-            std::source_location where = std::source_location::current()) {
-  if (status == cudaSuccess) return true;
-  std::println("Error: {} in {} at line {} ({})", what, where.file_name(),
-               where.line(), cudaGetErrorName(status));
+bool ok(const std::expected<void, std::string>& result, std::string_view what,
+        std::source_location where = std::source_location::current()) {
+  if (result) return true;
+  GST_ERROR("%.*s: %s (%s:%u)", static_cast<int>(what.size()), what.data(),
+            result.error().c_str(), where.file_name(),
+            static_cast<unsigned>(where.line()));
   return false;
+}
+
+std::expected<CudaStream, std::string> makeStream() {
+  cudaStream_t stream{};
+  return NvUtils26::checkResult(cudaStreamCreate(&stream)).transform([&] {
+    return CudaStream{stream};
+  });
+}
+
+std::expected<Surface, std::string> makeSurface(NvBufSurfaceCreateParams params) {
+  NvBufSurface* surface = nullptr;
+  if (NvBufSurfaceCreate(&surface, 1, &params) != 0)
+    return std::unexpected{"Could not allocate internal surface"};
+  return Surface{surface};
+}
+
+std::expected<HostBuffer, std::string> makeHostBuffer(std::size_t size) {
+  void* memory = nullptr;
+  return NvUtils26::checkResult(cudaMallocHost(&memory, size)).transform([&] {
+    return HostBuffer{memory};
+  });
 }
 
 
@@ -140,12 +173,14 @@ class DsExample
   [[= GetterSetter<"processing-width",
                    NumericPropDesc{"Processing Width",
                                    "Width of the input buffer to algorithm", 1,
-                                   G_MAXINT, 640}>]] int width_;
+                                   int{G_MAXUINT16}, 640,
+                                   GST_PARAM_MUTABLE_READY}>]] int width_;
 
   [[= GetterSetter<"processing-height",
                    NumericPropDesc{"Processing Height",
                                    "Height of the input buffer to algorithm",
-                                   1, G_MAXINT, 480}>]] int height_;
+                                   1, int{G_MAXUINT16}, 480,
+                                   GST_PARAM_MUTABLE_READY}>]] int height_;
 
   [[= GetterSetter<"full-frame",
                    PropDesc{"Full frame",
@@ -162,7 +197,7 @@ class DsExample
   CudaStream stream_;
   Surface interBuf_;
   HostBuffer rgb_;
-  Bgr image_;  // view of rgb_
+  std::optional<BgrImage> image_;  // view of rgb_
 
   GstVideoInfo videoInfo_{};
   std::uint64_t frameNum_ = 0;
@@ -184,14 +219,6 @@ class DsExample
   }
 
   gboolean start() {
-    if (!cudaOk(cudaSetDevice(gpuId_), "Unable to set cuda device"))
-      return FALSE;
-
-    cudaStream_t stream{};
-    if (!cudaOk(cudaStreamCreate(&stream), "Could not create cuda stream"))
-      return FALSE;
-    CudaStream streamHandle{stream};
-
     NvBufSurfaceCreateParams create{};
     create.gpuId = gpuId_;
     create.width = width_;
@@ -203,28 +230,35 @@ class DsExample
 #else
     create.memType = NVBUF_MEM_CUDA_UNIFIED;
 #endif
-    NvBufSurface* surface = nullptr;
-    if (NvBufSurfaceCreate(&surface, 1, &create) != 0) {
-      GST_ERROR("Error: Could not allocate internal buffer for dsexample");
+    const std::size_t size =
+        std::size_t{RgbBytesPerPixel} * width_ * height_;
+
+    auto made =
+        MetaUtils26::ExpectedTuple([&] {
+          return NvUtils26::checkResult(cudaSetDevice(gpuId_));
+        })
+            .Append([] { return makeStream(); })
+            .Append([&] { return makeSurface(create); })
+            .Append([&] { return makeHostBuffer(size); });
+    if (!made) {
+      GST_ERROR_OBJECT(element(), "%s", made.error().c_str());
       return FALSE;
     }
-    Surface interBuf{surface};
-
-    void* rgb = nullptr;
-    if (!cudaOk(cudaMallocHost(&rgb, width_ * height_ * RgbBytesPerPixel),
-                "Could not allocate cuda host buffer"))
-      return FALSE;
 
     // Everything succeeded: take ownership
-    stream_ = std::move(streamHandle);
-    interBuf_ = std::move(interBuf);
-    rgb_.reset(rgb);
-    image_ = Bgr(static_cast<std::uint8_t*>(rgb), height_, width_);
+    auto& [stream, surface, rgb] = *made;
+    stream_ = std::move(stream);
+    interBuf_ = std::move(surface);
+    rgb_ = std::move(rgb);
+    image_.emplace(
+        std::span{static_cast<std::uint8_t*>(rgb_.get()), size}, C3,
+        Width{static_cast<std::uint16_t>(width_)},
+        Height{static_cast<std::uint16_t>(height_)});
     return TRUE;
   }
 
   gboolean stop() {
-    image_ = Bgr();
+    image_.reset();
     rgb_.reset();
     interBuf_.reset();
     stream_.reset();
@@ -233,12 +267,14 @@ class DsExample
 
   gboolean set_caps(GstCaps* incaps, GstCaps*) {
     gst_video_info_from_caps(&videoInfo_, incaps);
-    return cudaOk(cudaSetDevice(gpuId_), "Unable to set cuda device");
+    return ok(NvUtils26::checkResult(cudaSetDevice(gpuId_)),
+              "Unable to set cuda device");
   }
 
   GstFlowReturn transform_ip(GstBuffer* buffer) {
     ++frameNum_;
-    if (!cudaOk(cudaSetDevice(gpuId_), "Unable to set cuda device"))
+    if (!ok(NvUtils26::checkResult(cudaSetDevice(gpuId_)),
+            "Unable to set cuda device"))
       return GST_FLOW_ERROR;
 
     const BufferMap map{buffer};
@@ -283,7 +319,7 @@ class DsExample
 
       const auto ratio = convert(surface, index, whole);
       if (!ratio) return GST_FLOW_ERROR;
-      attachToFrame(*frame, *ratio, detect(image_, true));
+      attachToFrame(*frame, *ratio, detect(*image_, true));
     }
     return GST_FLOW_OK;
   }
@@ -298,7 +334,7 @@ class DsExample
             object->rect_params.height < MinObjectSize)
           continue;
         if (!convert(surface, frame->batch_id, object->rect_params)) continue;
-        attachToObject(*object, detect(image_, false));
+        attachToObject(*object, detect(*image_, false));
       }
     }
     return GST_FLOW_OK;
@@ -322,11 +358,14 @@ class DsExample
     const int width = GST_ROUND_DOWN_2(static_cast<int>(crop.width));
     const int height = GST_ROUND_DOWN_2(static_cast<int>(crop.height));
 
-    const double hdest = width_ * height / static_cast<double>(width);
-    const double wdest = height_ * width / static_cast<double>(height);
-    const bool fitsWidth = hdest <= height_;
-    const unsigned destWidth = fitsWidth ? width_ : wdest;
-    const unsigned destHeight = fitsWidth ? hdest : height_;
+    // The sizes the buffers were allocated with
+    const int outWidth = image_->width().value;
+    const int outHeight = image_->height().value;
+    const double hdest = outWidth * height / static_cast<double>(width);
+    const double wdest = outHeight * width / static_cast<double>(height);
+    const bool fitsWidth = hdest <= outHeight;
+    const unsigned destWidth = fitsWidth ? outWidth : wdest;
+    const unsigned destHeight = fitsWidth ? hdest : outHeight;
 
     NvBufSurfTransformConfigParams config{};
     config.compute_mode = NvBufSurfTransformCompute_Default;
@@ -376,8 +415,12 @@ class DsExample
       return std::nullopt;
     NvBufSurfaceSyncForCpu(interBuf_.get(), 0, 0);
     const NvBufSurfaceParams& mapped = interBuf_->surfaceList[0];
-    rgbaToBgr(static_cast<const std::uint8_t*>(mapped.mappedAddr.addr[0]),
-              mapped.pitch, image_);
+    const PitchedBytes rgba{
+        std::span{static_cast<std::uint8_t*>(mapped.mappedAddr.addr[0]),
+                  std::size_t{mapped.pitch} * outHeight},
+        StrideInBytes{mapped.pitch},
+        Height{static_cast<std::uint16_t>(outHeight)}};
+    rgbaToBgr(rgba, *image_);
     if (NvBufSurfaceUnMap(interBuf_.get(), 0, 0)) return std::nullopt;
 
 #ifdef __aarch64__

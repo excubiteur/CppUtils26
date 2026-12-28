@@ -24,17 +24,18 @@ class ImageBufferAdaptor
     : public ImageUtils26::ImageBufferBase<DataTypeT, ChannelsT, WidthT,
                                            HeightT> {
  public:
-  ImageBufferAdaptor(std::span<DataTypeT> memory, auto, auto, auto)
-      : m_memory(memory) {}
-  ImageBufferAdaptor(std::span<DataTypeT> memory, Channels, auto)
-      : m_memory(memory) {}
+  // The extents are only read for the ones that are not fixed
+  ImageBufferAdaptor(std::span<DataTypeT> memory, const auto& channels,
+                     const auto& width, const auto& height)
+      : ImageBufferBase<DataTypeT, ChannelsT, WidthT, HeightT>(channels, width,
+                                                               height),
+        m_memory(memory) {}
   ImageBufferAdaptor(std::span<DataTypeT> memory) : m_memory(memory) {}
 
   DataTypeT* ptr() const { return this->m_memory.data(); }
 
-  static constexpr int step() {
-    return (ImageUtils26::SizeOfPixelChannel<DataTypeT> * ChannelsT * WidthT)
-        .value;
+  constexpr int step() const {
+    return static_cast<int>(this->rowSizeInBytes().value);
   }
 
  protected:
@@ -48,10 +49,11 @@ class StridedDataBufferAdaptor
     : public ImageUtils26::StridedImageInfoBufferBase<DataTypeT, StrideInBytesT,
                                                       HeightT> {
  public:
-  StridedDataBufferAdaptor(std::span<DataTypeT> memory, auto, auto, auto)
-      : m_memory(memory) {}
-  StridedDataBufferAdaptor(std::span<DataTypeT> memory, Channels, auto)
-      : m_memory(memory) {}
+  StridedDataBufferAdaptor(std::span<DataTypeT> memory, const auto& stride,
+                           const auto& height)
+      : StridedImageInfoBufferBase<DataTypeT, StrideInBytesT, HeightT>(stride,
+                                                                       height),
+        m_memory(memory) {}
   StridedDataBufferAdaptor(std::span<DataTypeT> memory)
       : m_memory(memory) {}
 

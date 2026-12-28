@@ -41,25 +41,31 @@ class DeviceStridedDataBuffer
     init(allocationStream);
   }
 
+  // For a stride or height known only at run time
   DeviceStridedDataBuffer(
-      auto, auto, auto,
+      ImageUtils26::StrideInBytes stride, ImageUtils26::Height height,
       std::optional<cudaStream_t> allocationStream = std::nullopt,
       std::optional<cudaStream_t> deallocationStream = std::nullopt)
       : DeviceBuffer<Allocator>(deallocationStream),
         ImageUtils26::StridedImageInfoBufferBase<DataTypeT, StrideInBytesT,
-                                                 HeightT>() {
+                                                 HeightT>(stride, height) {
     init(allocationStream);
   }
 
+  // Tag arguments, used by the deduction guides
+  template <typename T>
   DeviceStridedDataBuffer(
-      auto, auto, auto, auto,
+      ImageUtils26::ConstExprDataType<T>, auto, auto,
       std::optional<cudaStream_t> allocationStream = std::nullopt,
       std::optional<cudaStream_t> deallocationStream = std::nullopt)
-      : DeviceBuffer<Allocator>(deallocationStream),
-        ImageUtils26::StridedImageInfoBufferBase<DataTypeT, StrideInBytesT,
-                                                 HeightT>() {
-    init(allocationStream);
-  }
+      : DeviceStridedDataBuffer(allocationStream, deallocationStream) {}
+
+  template <typename T>
+  DeviceStridedDataBuffer(
+      ImageUtils26::ConstExprDataType<T>, auto, auto, ConstExprAllocator<Allocator>,
+      std::optional<cudaStream_t> allocationStream = std::nullopt,
+      std::optional<cudaStream_t> deallocationStream = std::nullopt)
+      : DeviceStridedDataBuffer(allocationStream, deallocationStream) {}
 
   using HostBufferType =
       HostStridedDataBuffer<DataTypeT, StrideInBytesT, HeightT>;
@@ -67,16 +73,16 @@ class DeviceStridedDataBuffer
   std::expected<HostBufferType, std::string> toHost(
       std::span<DataTypeT> memory,
       std::optional<cudaStream_t> stream = std::nullopt) const {
-    return this->template copyToHost<HostBufferType>(memory, stream);
+    return this->copyToHost(
+        HostBufferType{memory, this->strideInBytes(), this->height()}, memory,
+        stream);
   }
 
   DataTypeT* ptr() { return reinterpret_cast<DataTypeT*>(this->memory()); }
 
  private:
   void init(std::optional<cudaStream_t> allocationStream) {
-    auto size = (this->strideInBytes() * this->height()).value;
-
-    this->allocate(allocationStream, size);
+    this->allocate(allocationStream, this->sizeInBytes());
   }
 };
 

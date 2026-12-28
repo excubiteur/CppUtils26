@@ -42,11 +42,12 @@ class HostStridedDataBuffer
       std::optional<cudaStream_t> deallocationStream = std::nullopt) const {
     using CurrentDeviceBufferType = DeviceBufferType<Allocator>;
 
-    CurrentDeviceBufferType buffer(allocationStream, deallocationStream);
+    CurrentDeviceBufferType buffer(this->strideInBytes(), this->height(),
+                                   allocationStream, deallocationStream);
 
     return buffer.state()
         .and_then([this, &buffer, &allocationStream] {
-          constexpr auto size = HostStridedDataBuffer::bufferSizeInBytes;
+          const auto size = this->sizeInBytes();
 
           if (allocationStream)
             return checkResult(cudaMemcpyAsync(

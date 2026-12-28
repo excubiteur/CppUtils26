@@ -58,9 +58,10 @@ class DeviceBuffer {
   // With a stream, the copy is asynchronous: synchronize before reading.
   template <typename HostBufferType>
   std::expected<HostBufferType, std::string> copyToHost(
+      HostBufferType host,
       std::span<typename HostBufferType::DataType> memory,
       std::optional<cudaStream_t> stream = std::nullopt) const {
-    constexpr std::size_t requiredSize = HostBufferType::bufferSizeInBytes;
+    const std::size_t requiredSize = host.sizeInBytes();
 
     if (!m_state)
       return std::unexpected{std::format(
@@ -82,7 +83,7 @@ class DeviceBuffer {
       return std::unexpected{std::format(
           "DeviceBuffer::copyToHost: copy failed: {}", copied.error())};
 
-    return HostBufferType{memory};
+    return host;
   }
 
   std::expected<void, std::string> state() const { return m_state; }

@@ -60,7 +60,7 @@ struct PixelSizeInBytes {
 };
 
 struct StrideInBytes {
-  std::uint16_t value;
+  std::uint32_t value;
 
   constexpr auto operator<=>(const StrideInBytes&) const = default;
 };
@@ -252,7 +252,7 @@ concept SameWidth =
 template <IsGeneralWidth W>
 constexpr auto operator*(const W& width, const PixelSizeInBytes& pixel) {
   if constexpr (IsWidth<W>)
-    return StrideInBytes{static_cast<std::uint16_t>(width.value * pixel.value)};
+    return StrideInBytes{static_cast<std::uint32_t>(width.value * pixel.value)};
   else
     return RuntimeStrideInBytes{};
 }
@@ -265,7 +265,7 @@ constexpr auto operator*(const PixelSizeInBytes& pixel, const W& width) {
 template <IsGeneralWidth W, typename T>
 constexpr auto operator*(const W& width, const DataElementSize<T>&) {
   if constexpr (IsWidth<W>)
-    return StrideInBytes{static_cast<std::uint16_t>(width.value * sizeof(T))};
+    return StrideInBytes{static_cast<std::uint32_t>(width.value * sizeof(T))};
   else
     return RuntimeStrideInBytes{};
 }
@@ -278,7 +278,7 @@ constexpr auto operator*(const DataElementSize<T>& data, const W& width) {
 template <IsGeneralStrideInBytes S>
 constexpr auto operator*(const S& stride, std::integral auto n) {
   if constexpr (IsStrideInBytes<S>)
-    return StrideInBytes{static_cast<std::uint16_t>(stride.value * n)};
+    return StrideInBytes{static_cast<std::uint32_t>(stride.value * n)};
   else
     return RuntimeStrideInBytes{};
 }
