@@ -324,7 +324,7 @@ constexpr PixelSizeInBytes operator*(
 template <IsGeneralStrideInBytes S, IsGeneralHeight H>
 constexpr BufferSizeInBytes operator*(const S& stride, const H& height) {
   return BufferSizeInBytes{
-      static_cast<std::size_t>(stride.value * height.value)};
+      std::size_t{stride.value} * height.value};
 }
 
 template <IsGeneralStrideInBytes S, IsGeneralHeight H>

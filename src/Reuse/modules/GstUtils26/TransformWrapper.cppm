@@ -21,6 +21,7 @@ module;
 export module GstUtils26:TransformWrapper;
 
 import std;
+import :Guard;
 import :PropDesc;
 import :TransformCommon;
 import :TransformConcepts;
@@ -208,7 +209,9 @@ class TransformWrapper {
                                       GstCaps* filter)
     requires ImplementsTransformCaps<TransformType>
   {
-    return getTransformPtr(base)->transform_caps(direction, caps, filter);
+    return guarded<GstCaps*>(GST_ELEMENT(base), gst_caps_new_empty(), [&] {
+      return getTransformPtr(base)->transform_caps(direction, caps, filter);
+    });
   }
 
   // fixate_caps
@@ -217,7 +220,9 @@ class TransformWrapper {
                                    GstCaps* othercaps)
     requires ImplementsFixateCaps<TransformType>
   {
-    return getTransformPtr(base)->fixate_caps(direction, caps, othercaps);
+    return guarded<GstCaps*>(GST_ELEMENT(base), nullptr, [&] {
+      return getTransformPtr(base)->fixate_caps(direction, caps, othercaps);
+    });
   }
 
   // accept_caps
@@ -225,7 +230,9 @@ class TransformWrapper {
                                    GstPadDirection direction, GstCaps* caps)
     requires ImplementsAcceptCaps<TransformType>
   {
-    return getTransformPtr(base)->accept_caps(direction, caps);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->accept_caps(direction, caps);
+    });
   }
 
   // set_caps
@@ -233,7 +240,9 @@ class TransformWrapper {
                                 GstCaps* outcaps)
     requires ImplementsSetCaps<TransformType>
   {
-    return getTransformPtr(base)->set_caps(incaps, outcaps);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->set_caps(incaps, outcaps);
+    });
   }
 
   // query
@@ -241,7 +250,9 @@ class TransformWrapper {
                              GstQuery* query)
     requires ImplementsQuery<TransformType>
   {
-    return getTransformPtr(base)->query(direction, query);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->query(direction, query);
+    });
   }
 
   // decide_allocation
@@ -249,7 +260,9 @@ class TransformWrapper {
                                          GstQuery* query)
     requires ImplementsDecideAllocation<TransformType>
   {
-    return getTransformPtr(base)->decide_allocation(query);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->decide_allocation(query);
+    });
   }
 
   // filter_meta
@@ -257,7 +270,9 @@ class TransformWrapper {
                                    GType api, const GstStructure* params)
     requires ImplementsFilterMeta<TransformType>
   {
-    return getTransformPtr(base)->filter_meta(query, api, params);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->filter_meta(query, api, params);
+    });
   }
 
   // propose_allocation
@@ -266,7 +281,9 @@ class TransformWrapper {
                                           GstQuery* query)
     requires ImplementsProposeAllocation<TransformType>
   {
-    return getTransformPtr(base)->propose_allocation(decide_query, query);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->propose_allocation(decide_query, query);
+    });
   }
 
   // transform_size
@@ -276,8 +293,10 @@ class TransformWrapper {
                                       gsize* othersize)
     requires ImplementsTransformSize<TransformType>
   {
-    return getTransformPtr(base)->transform_size(direction, caps, size,
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->transform_size(direction, caps, size,
                                                  othercaps, othersize);
+    });
   }
 
   // get_unit_size
@@ -285,35 +304,45 @@ class TransformWrapper {
                                      gsize* size)
     requires ImplementsGetUnitSize<TransformType>
   {
-    return getTransformPtr(base)->get_unit_size(caps, size);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->get_unit_size(caps, size);
+    });
   }
 
   // start
   static gboolean wrap_start(GstBaseTransform* base)
     requires ImplementsStart<TransformType>
   {
-    return getTransformPtr(base)->start();
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->start();
+    });
   }
 
   // stop
   static gboolean wrap_stop(GstBaseTransform* base)
     requires ImplementsStop<TransformType>
   {
-    return getTransformPtr(base)->stop();
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->stop();
+    });
   }
 
   // sink_event
   static gboolean wrap_sink_event(GstBaseTransform* base, GstEvent* event)
     requires ImplementsSinkEvent<TransformType>
   {
-    return getTransformPtr(base)->sink_event(event);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->sink_event(event);
+    });
   }
 
   // src_event
   static gboolean wrap_src_event(GstBaseTransform* base, GstEvent* event)
     requires ImplementsSrcEvent<TransformType>
   {
-    return getTransformPtr(base)->src_event(event);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->src_event(event);
+    });
   }
 
   // prepare_output_buffer
@@ -322,7 +351,9 @@ class TransformWrapper {
                                                   GstBuffer** outbuf)
     requires ImplementsPrepareOutputBuffer<TransformType>
   {
-    return getTransformPtr(base)->prepare_output_buffer(input, outbuf);
+    return guarded<GstFlowReturn>(GST_ELEMENT(base), GST_FLOW_ERROR, [&] {
+      return getTransformPtr(base)->prepare_output_buffer(input, outbuf);
+    });
   }
 
   // copy_metadata
@@ -330,7 +361,9 @@ class TransformWrapper {
                                      GstBuffer* outbuf)
     requires ImplementsCopyMetadata<TransformType>
   {
-    return getTransformPtr(base)->copy_metadata(input, outbuf);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->copy_metadata(input, outbuf);
+    });
   }
 
   // transform_meta
@@ -338,14 +371,19 @@ class TransformWrapper {
                                       GstMeta* meta, GstBuffer* inbuf)
     requires ImplementsTransformMeta<TransformType>
   {
-    return getTransformPtr(base)->transform_meta(outbuf, meta, inbuf);
+    return guarded<gboolean>(GST_ELEMENT(base), FALSE, [&] {
+      return getTransformPtr(base)->transform_meta(outbuf, meta, inbuf);
+    });
   }
 
   // before_transform
   static void wrap_before_transform(GstBaseTransform* base, GstBuffer* buffer)
     requires ImplementsBeforeTransform<TransformType>
   {
-    getTransformPtr(base)->before_transform(buffer);
+    guarded(GST_ELEMENT(base), false, [&] {
+      getTransformPtr(base)->before_transform(buffer);
+      return true;
+    });
   }
 
   // transform
@@ -353,7 +391,9 @@ class TransformWrapper {
                                       GstBuffer* outbuf)
     requires ImplementsTransform<TransformType>
   {
-    return getTransformPtr(base)->transform(inbuf, outbuf);
+    return guarded<GstFlowReturn>(GST_ELEMENT(base), GST_FLOW_ERROR, [&] {
+      return getTransformPtr(base)->transform(inbuf, outbuf);
+    });
   }
 
   // transform_ip
@@ -361,7 +401,9 @@ class TransformWrapper {
                                          GstBuffer* buffer)
     requires ImplementsTransformIp<TransformType>
   {
-    return getTransformPtr(base)->transform_ip(buffer);
+    return guarded<GstFlowReturn>(GST_ELEMENT(base), GST_FLOW_ERROR, [&] {
+      return getTransformPtr(base)->transform_ip(buffer);
+    });
   }
 
   // submit_input_buffer
@@ -370,7 +412,9 @@ class TransformWrapper {
                                                 GstBuffer* input)
     requires ImplementsSubmitInputBuffer<TransformType>
   {
-    return getTransformPtr(base)->submit_input_buffer(is_discont, input);
+    return guarded<GstFlowReturn>(GST_ELEMENT(base), GST_FLOW_ERROR, [&] {
+      return getTransformPtr(base)->submit_input_buffer(is_discont, input);
+    });
   }
 
   // generate_output
@@ -378,7 +422,9 @@ class TransformWrapper {
                                             GstBuffer** outbuf)
     requires ImplementsGenerateOutput<TransformType>
   {
-    return getTransformPtr(base)->generate_output(outbuf);
+    return guarded<GstFlowReturn>(GST_ELEMENT(base), GST_FLOW_ERROR, [&] {
+      return getTransformPtr(base)->generate_output(outbuf);
+    });
   }
 
   static void setMetaData(GstElementClass* klass) {

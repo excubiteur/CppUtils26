@@ -25,11 +25,11 @@ export import NvUtils26;
 
 export namespace NvUtils26 {
 
-struct Region {
-  ImageUtils26::Left left{};
-  ImageUtils26::Top top{};
-  ImageUtils26::Width width{};
-  ImageUtils26::Height height{};
+using ImageUtils26::Region;
+
+// Position of a surface within a batch, as in NvDsFrameMeta::batch_id
+struct BatchIndex {
+  std::uint32_t value;
 };
 
 // A CPU mapping of an RGBA surface, unmapped on destruction
@@ -78,14 +78,24 @@ class SurfaceBatch {
   }
 
   // One surface of the batch, as a batch of one
-  std::expected<NvBufSurface, std::string> at(std::size_t index) const {
-    if (index >= m_surface->batchSize)
+  std::expected<NvBufSurface, std::string> at(BatchIndex index) const {
+    if (index.value >= m_surface->batchSize)
       return std::unexpected{std::format("surface {} is outside a batch of {}",
-                                         index, m_surface->batchSize)};
+                                         index.value, m_surface->batchSize)};
     NvBufSurface one = *m_surface;
     one.numFilled = one.batchSize = 1;
-    one.surfaceList = &m_surface->surfaceList[index];
+    one.surfaceList = &m_surface->surfaceList[index.value];
     return one;
+  }
+
+  std::expected<ImageUtils26::Size, std::string> size(BatchIndex index) const {
+    return at(index).transform([](const NvBufSurface& one) {
+      return ImageUtils26::Size{
+          ImageUtils26::Width{
+              static_cast<std::uint16_t>(one.surfaceList[0].width)},
+          ImageUtils26::Height{
+              static_cast<std::uint16_t>(one.surfaceList[0].height)}};
+    });
   }
 
  private:
@@ -112,15 +122,17 @@ class RgbaSurface {
     NvBufSurface* surface = nullptr;
     if (NvBufSurfaceCreate(&surface, 1, &params) != 0)
       return std::unexpected{"NvBufSurfaceCreate failed"};
-    return RgbaSurface{surface, gpuId};
+    return RgbaSurface{surface, gpuId, {width, height}};
   }
 
   // Clears this surface, then scales the source region of one surface of the
   // batch into its top left corner
   std::expected<void, std::string> cropResize(const SurfaceBatch& batch,
-                                              std::size_t index, Region from,
+                                              BatchIndex index, Region from,
                                               ImageUtils26::Size to,
                                               cudaStream_t stream) {
+    if (to.width > m_size.width || to.height > m_size.height)
+      return std::unexpected{"cropResize: destination exceeds the surface"};
     auto source = batch.at(index);
     if (!source) return std::unexpected{source.error()};
 
@@ -167,8 +179,9 @@ class RgbaSurface {
   }
 
  private:
-  RgbaSurface(NvBufSurface* surface, std::uint32_t gpuId)
-      : m_surface(surface), m_gpuId(gpuId) {}
+  RgbaSurface(NvBufSurface* surface, std::uint32_t gpuId,
+              ImageUtils26::Size size)
+      : m_surface(surface), m_gpuId(gpuId), m_size(size) {}
 
   static std::unexpected<std::string> failed(const char* what, int error) {
     return std::unexpected{std::format("{} failed with error {}", what, error)};
@@ -179,6 +192,83 @@ class RgbaSurface {
   };
   std::unique_ptr<NvBufSurface, Destroy> m_surface;
   std::uint32_t m_gpuId;
+  ImageUtils26::Size m_size;
+};
+
+// Crops and scales a region of a surface into a packed BGR host image,
+// keeping the aspect ratio
+class RoiPreprocessor {
+ public:
+  using Image = HostImageBuffer<std::uint8_t, ImageUtils26::Channels::C3>;
+
+  static std::expected<RoiPreprocessor, std::string> create(
+      ImageUtils26::Size output, std::uint32_t gpuId) {
+    auto stream = makeStream();
+    if (!stream) return std::unexpected{stream.error()};
+    auto surface = RgbaSurface::create(output.width, output.height, gpuId);
+    if (!surface) return std::unexpected{surface.error()};
+    auto host = makePinnedBuffer(sizeInBytes(output));
+    if (!host) return std::unexpected{host.error()};
+    return RoiPreprocessor{output, std::move(*stream), std::move(*surface),
+                           std::move(*host)};
+  }
+
+  // std::nullopt: the region cannot be scaled, so skip it
+  std::expected<std::optional<ImageUtils26::Scale>, std::string> run(
+      const SurfaceBatch& batch, BatchIndex index, const Region& crop) {
+    const auto fit =
+        ImageUtils26::fitKeepAspect({crop.width, crop.height}, m_output);
+    if (!fit) return std::nullopt;
+#ifdef __aarch64__
+    // Jetson cannot scale by 16 or more, either way
+    if (fit->scale >= ImageUtils26::Scale{16, 1} ||
+        fit->scale <= ImageUtils26::Scale{1, 16})
+      return std::nullopt;
+#endif
+    return m_surface
+        .cropResize(batch, index, crop, fit->size, m_stream.get())
+        .and_then([&] { return m_surface.map(); })
+        .and_then([&](const MappedSurface& mapped)
+                      -> std::expected<void, std::string> {
+          const auto pixels = mapped.pixels();
+          const Image bgr = image();
+          if (!ImageUtils26::rgbaToBgr(
+                  {pixels.ptr(), m_output, pixels.strideInBytes()},
+                  {bgr.ptr(), m_output, bgr.rowSizeInBytes()}))
+            return std::unexpected{"rgbaToBgr: size mismatch"};
+          return {};
+        })
+#ifdef __aarch64__
+        // Placeholder for CUDA-EGL interop, as in the original
+        .and_then([&] { return m_surface.touchEglImage(); })
+#endif
+        .transform([&] { return std::optional{fit->scale}; });
+  }
+
+  // A view of the last result, valid while this object lives
+  Image image() const {
+    return Image{std::span{static_cast<std::uint8_t*>(m_host.get()),
+                           sizeInBytes(m_output)},
+                 ImageUtils26::Channels::C3, m_output.width, m_output.height};
+  }
+
+ private:
+  static std::size_t sizeInBytes(ImageUtils26::Size size) {
+    return std::size_t{(size.width * ImageUtils26::BgrPixel).value} *
+           size.height.value;
+  }
+
+  RoiPreprocessor(ImageUtils26::Size output, CudaStream stream,
+                  RgbaSurface surface, PinnedBuffer host)
+      : m_output(output),
+        m_stream(std::move(stream)),
+        m_surface(std::move(surface)),
+        m_host(std::move(host)) {}
+
+  ImageUtils26::Size m_output;
+  CudaStream m_stream;
+  RgbaSurface m_surface;
+  PinnedBuffer m_host;
 };
 
 }  // namespace NvUtils26

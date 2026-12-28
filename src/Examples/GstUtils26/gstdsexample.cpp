@@ -34,88 +34,40 @@
 import std;
 import GstUtils26;
 import MetaUtils26;
-import NvUtils26.Surface;
+import NvUtils26.DeepStream;
 
 using namespace GstUtils26;
+using ImageUtils26::Box;
 using ImageUtils26::Height;
-using ImageUtils26::Left;
-using ImageUtils26::StrideInBytes;
-using ImageUtils26::Top;
 using ImageUtils26::Width;
+using NvUtils26::BatchIndex;
 
 GST_DEBUG_CATEGORY_STATIC(gst_dsexample_debug);
 #define GST_CAT_DEFAULT gst_dsexample_debug
 
 namespace {
 
-constexpr int RgbBytesPerPixel = 3;
-constexpr int RgbaBytesPerPixel = 4;
-constexpr unsigned MinObjectSize = 16;
-
-template <auto Free>
-struct Deleter {
-  void operator()(auto* p) const { Free(p); }
-};
-
-template <typename T, auto Free>
-using Handle = std::unique_ptr<T, Deleter<Free>>;
-
-using CudaStream =
-    Handle<std::remove_pointer_t<cudaStream_t>, cudaStreamDestroy>;
-using HostBuffer = Handle<void, cudaFreeHost>;
-
-constexpr auto C3 = ImageUtils26::Channels::C3;
-constexpr auto C4 = ImageUtils26::Channels::C4;
-
-// Sizes are known only at run time: they come from properties and surfaces
-using BgrImage = NvUtils26::HostImageBuffer<std::uint8_t, C3>;
-using PitchedBytes = NvUtils26::MappedSurface::Pixels;
-
-// Drop alpha and the row padding, and swap red and blue
-void rgbaToBgr(const PitchedBytes& rgba, const BgrImage& bgr) {
-  const std::uint8_t* row = rgba.ptr();
-  std::uint8_t* out = bgr.ptr();
-  for (int y = 0; y < bgr.height().value;
-       ++y, row += rgba.strideInBytes().value)
-    for (int x = 0; x < bgr.width().value; ++x, out += RgbBytesPerPixel)
-      for (int c = 0; c < RgbBytesPerPixel; ++c)
-        out[c] = row[x * RgbaBytesPerPixel + 2 - c];
-}
+// Smaller objects cause hardware scaling issues
+constexpr Width MinObjectWidth{16};
+constexpr Height MinObjectHeight{16};
 
 struct Detection {
-  int left, top, width, height;
+  Box box;  // in the preprocessed image
   std::string label;
 };
 
 // Stand-in for the real detector or classifier: fakes its results
-std::vector<Detection> detect(const BgrImage& image, bool fullFrame) {
-  const int h = image.height().value, w = image.width().value;
-  if (fullFrame)
-    return {{w / 8, h / 8, w / 8, h / 8, "Obj0"},
-            {w / 2, h / 2, w / 8, h / 8, "Obj1"}};
-  return {{w / 8, h / 8, w / 8, h / 8, "Obj_label"}};
+std::vector<Detection> detect(const NvUtils26::RoiPreprocessor::Image& image,
+                              bool fullFrame) {
+  using namespace ImageUtils26;
+  const float w = image.width().value, h = image.height().value;
+  const BoxWidth boxWidth{w / 8};
+  const BoxHeight boxHeight{h / 8};
+  const Box first{BoxLeft{w / 8}, BoxTop{h / 8}, boxWidth, boxHeight};
+  if (!fullFrame) return {{first, "Obj_label"}};
+  return {{first, "Obj0"},
+          {{BoxLeft{w / 2}, BoxTop{h / 2}, boxWidth, boxHeight}, "Obj1"}};
 }
-
-class BufferMap {
-  GstBuffer* buffer_;
-  GstMapInfo info_{};
-  bool mapped_;
-
- public:
-  explicit BufferMap(GstBuffer* buffer)
-      : buffer_(buffer),
-        mapped_(gst_buffer_map(buffer, &info_, GST_MAP_READ)) {}
-  ~BufferMap() {
-    if (mapped_) gst_buffer_unmap(buffer_, &info_);
-  }
-  BufferMap(const BufferMap&) = delete;
-  BufferMap& operator=(const BufferMap&) = delete;
-
-  explicit operator bool() const { return mapped_; }
-  NvBufSurface* surface() const {
-    return reinterpret_cast<NvBufSurface*>(info_.data);
-  }
-};
 
 bool ok(const std::expected<void, std::string>& result, std::string_view what,
         std::source_location where = std::source_location::current()) {
@@ -124,20 +76,6 @@ bool ok(const std::expected<void, std::string>& result, std::string_view what,
             result.error().c_str(), where.file_name(),
             static_cast<unsigned>(where.line()));
   return false;
-}
-
-std::expected<CudaStream, std::string> makeStream() {
-  cudaStream_t stream{};
-  return NvUtils26::checkResult(cudaStreamCreate(&stream)).transform([&] {
-    return CudaStream{stream};
-  });
-}
-
-std::expected<HostBuffer, std::string> makeHostBuffer(std::size_t size) {
-  void* memory = nullptr;
-  return NvUtils26::checkResult(cudaMallocHost(&memory, size)).transform([&] {
-    return HostBuffer{memory};
-  });
 }
 
 
@@ -186,13 +124,8 @@ class DsExample
                                    0u, G_MAXUINT, 0u,
                                    GST_PARAM_MUTABLE_READY}>]] unsigned gpuId_;
 
-  // ---- resources: released in reverse order of declaration ----
-  CudaStream stream_;
-  std::optional<NvUtils26::RgbaSurface> interBuf_;
-  HostBuffer rgb_;
-  std::optional<BgrImage> image_;  // view of rgb_
+  std::optional<NvUtils26::RoiPreprocessor> preprocessor_;
 
-  GstVideoInfo videoInfo_{};
   std::uint64_t frameNum_ = 0;
 
  public:
@@ -200,7 +133,7 @@ class DsExample
   static constexpr const char* TypeName = "GstDsExample";
 
   DsExample() {
-    static const bool once = [] {
+    [[maybe_unused]] static const bool once = [] {
       GST_DEBUG_CATEGORY_INIT(gst_dsexample_debug, "dsexample", 0,
                               "dsexample plugin");
       g_setenv("DS_NEW_BUFAPI", "1", TRUE);
@@ -212,46 +145,28 @@ class DsExample
   }
 
   gboolean start() {
-    const Width width{static_cast<std::uint16_t>(width_)};
-    const Height height{static_cast<std::uint16_t>(height_)};
-    const std::size_t size =
-        std::size_t{RgbBytesPerPixel} * width_ * height_;
+    const ImageUtils26::Size output{
+        Width{static_cast<std::uint16_t>(width_)},
+        Height{static_cast<std::uint16_t>(height_)}};
 
     auto made =
-        MetaUtils26::ExpectedTuple([&] {
-          return NvUtils26::checkResult(cudaSetDevice(gpuId_));
-        })
-            .Append([] { return makeStream(); })
-            .Append([&] {
-              return NvUtils26::RgbaSurface::create(width, height, gpuId_);
-            })
-            .Append([&] { return makeHostBuffer(size); });
+        NvUtils26::checkResult(cudaSetDevice(gpuId_)).and_then([&] {
+          return NvUtils26::RoiPreprocessor::create(output, gpuId_);
+        });
     if (!made) {
       GST_ERROR_OBJECT(element(), "%s", made.error().c_str());
       return FALSE;
     }
-
-    // Everything succeeded: take ownership
-    auto& [stream, surface, rgb] = *made;
-    stream_ = std::move(stream);
-    interBuf_ = std::move(surface);
-    rgb_ = std::move(rgb);
-    image_.emplace(
-        std::span{static_cast<std::uint8_t*>(rgb_.get()), size}, C3,
-        width, height);
+    preprocessor_.emplace(std::move(*made));
     return TRUE;
   }
 
   gboolean stop() {
-    image_.reset();
-    rgb_.reset();
-    interBuf_.reset();
-    stream_.reset();
+    preprocessor_.reset();
     return TRUE;
   }
 
-  gboolean set_caps(GstCaps* incaps, GstCaps*) {
-    gst_video_info_from_caps(&videoInfo_, incaps);
+  gboolean set_caps(GstCaps*, GstCaps*) {
     return ok(NvUtils26::checkResult(cudaSetDevice(gpuId_)),
               "Unable to set cuda device");
   }
@@ -264,7 +179,7 @@ class DsExample
 
     const BufferMap map{buffer};
     if (!map) return GST_FLOW_ERROR;
-    NvBufSurface* surface = map.surface();
+    NvBufSurface* surface = map.as<NvBufSurface>();
     GST_DEBUG_OBJECT(element(), "Processing Frame %" G_GUINT64_FORMAT,
                      frameNum_);
     const NvUtils26::SurfaceBatch input{*surface};
@@ -293,164 +208,56 @@ class DsExample
     return false;
   }
 
-  GstFlowReturn processFrames(const NvUtils26::SurfaceBatch& surface, NvDsBatchMeta& batch) {
-    unsigned index = 0;
-    for (auto* l = batch.frame_meta_list; l; l = l->next, ++index) {
-      auto* frame = static_cast<NvDsFrameMeta*>(l->data);
-      NvOSD_RectParams whole{};
-      whole.width = videoInfo_.width;
-      whole.height = videoInfo_.height;
+  GstFlowReturn processFrames(const NvUtils26::SurfaceBatch& surface,
+                              NvDsBatchMeta& batch) {
+    for (auto* frame :
+         NvUtils26::listOf<NvDsFrameMeta>(batch.frame_meta_list)) {
+      const BatchIndex index{frame->batch_id};
+      const auto size = surface.size(index);
+      if (!size) return fail(size.error());
 
-      const auto ratio = convert(surface, index, whole);
-      if (!ratio) return GST_FLOW_ERROR;
-      attachToFrame(*frame, *ratio, detect(*image_, true));
+      const NvUtils26::Region whole{{}, {}, size->width, size->height};
+      const auto scale = preprocessor_->run(surface, index, whole);
+      if (!scale) return fail(scale.error());
+      if (!*scale) continue;
+      for (const Detection& found : detect(preprocessor_->image(), true))
+        NvUtils26::addDetection(
+            *frame, ImageUtils26::toSource(found.box, **scale, whole),
+            found.label);
     }
     return GST_FLOW_OK;
   }
 
-  GstFlowReturn processObjects(const NvUtils26::SurfaceBatch& surface, NvDsBatchMeta& batch) {
-    for (auto* f = batch.frame_meta_list; f; f = f->next) {
-      auto* frame = static_cast<NvDsFrameMeta*>(f->data);
-      for (auto* o = frame->obj_meta_list; o; o = o->next) {
-        auto* object = static_cast<NvDsObjectMeta*>(o->data);
-        // Smaller objects cause hardware scaling issues
-        if (object->rect_params.width < MinObjectSize ||
-            object->rect_params.height < MinObjectSize)
+  GstFlowReturn processObjects(const NvUtils26::SurfaceBatch& surface,
+                               NvDsBatchMeta& batch) {
+    for (auto* frame :
+         NvUtils26::listOf<NvDsFrameMeta>(batch.frame_meta_list)) {
+      const BatchIndex index{frame->batch_id};
+      const auto size = surface.size(index);
+      if (!size) return fail(size.error());
+
+      for (auto* object :
+           NvUtils26::listOf<NvDsObjectMeta>(frame->obj_meta_list)) {
+        const auto crop = ImageUtils26::clip(
+            NvUtils26::toBox(object->rect_params), *size);
+        if (!crop || crop->width < MinObjectWidth ||
+            crop->height < MinObjectHeight)
           continue;
-        if (!convert(surface, frame->batch_id, object->rect_params)) continue;
-        attachToObject(*object, detect(*image_, false));
+        const auto scale = preprocessor_->run(surface, index, *crop);
+        if (!scale) return fail(scale.error());
+        if (!*scale) continue;
+        const auto found = detect(preprocessor_->image(), false);
+        if (!found.empty())
+          NvUtils26::addClassification(*object, uniqueId_,
+                                       found.front().label);
       }
     }
     return GST_FLOW_OK;
   }
 
-  // Crop and scale into image_, keeping the aspect ratio. Returns the scale.
-  std::optional<double> convert(const NvUtils26::SurfaceBatch& input,
-                                unsigned index,
-                                const NvOSD_RectParams& crop) {
-    if (crop.width == 0 || crop.height == 0) {
-      GST_ELEMENT_ERROR(element(), STREAM, FAILED,
-                        ("crop rectangle dimensions are zero"), (NULL));
-      return std::nullopt;
-    }
-
-    const int left = GST_ROUND_UP_2(static_cast<int>(crop.left));
-    const int top = GST_ROUND_UP_2(static_cast<int>(crop.top));
-    const int width = GST_ROUND_DOWN_2(static_cast<int>(crop.width));
-    const int height = GST_ROUND_DOWN_2(static_cast<int>(crop.height));
-
-    // The sizes the buffers were allocated with
-    const int outWidth = image_->width().value;
-    const int outHeight = image_->height().value;
-    const double hdest = outWidth * height / static_cast<double>(width);
-    const double wdest = outHeight * width / static_cast<double>(height);
-    const bool fitsWidth = hdest <= outHeight;
-    const unsigned destWidth = fitsWidth ? outWidth : wdest;
-    const unsigned destHeight = fitsWidth ? hdest : outHeight;
-
-    const double ratio = std::min(1.0 * destWidth / width,
-                                  1.0 * destHeight / height);
-#ifdef __aarch64__
-    // Jetson cannot scale by ratio > 16 or < 1/16
-    if (ratio <= 1.0 / 16 || ratio >= 16.0) return std::nullopt;
-#endif
-
-    const NvUtils26::Region from{
-        Left{static_cast<std::uint32_t>(left)},
-        Top{static_cast<std::uint32_t>(top)},
-        Width{static_cast<std::uint16_t>(width)},
-        Height{static_cast<std::uint16_t>(height)}};
-    const ImageUtils26::Size to{
-        Width{static_cast<std::uint16_t>(destWidth)},
-        Height{static_cast<std::uint16_t>(destHeight)}};
-
-    const auto converted =
-        interBuf_->cropResize(input, index, from, to, stream_.get())
-            .and_then([&] { return interBuf_->map(); })
-            .transform([&](const NvUtils26::MappedSurface& mapped) {
-              rgbaToBgr(mapped.pixels(), *image_);
-            })
-#ifdef __aarch64__
-            // Placeholder for CUDA-EGL interop, as in the original
-            .and_then([&] { return interBuf_->touchEglImage(); })
-#endif
-        ;
-    if (!converted) {
-      GST_ELEMENT_ERROR(element(), STREAM, FAILED,
-                        ("%s", converted.error().c_str()), (NULL));
-      return std::nullopt;
-    }
-    return ratio;
-  }
-
-  static void styleText(NvOSD_TextParams& text) {
-    static char font[] = "Serif";
-    text.font_params.font_name = font;
-    text.font_params.font_size = 11;
-    text.font_params.font_color = {1, 1, 1, 1};
-    text.set_bg_clr = 1;
-    text.text_bg_clr = {0, 0, 0, 1};
-  }
-
-  void attachToFrame(NvDsFrameMeta& frame, double ratio,
-                     std::span<const Detection> detections) {
-    NvDsBatchMeta* batch = frame.base_meta.batch_meta;
-    for (const Detection& found : detections) {
-      NvDsObjectMeta* object = nvds_acquire_obj_meta_from_pool(batch);
-      NvOSD_RectParams& rect = object->rect_params;
-      NvOSD_TextParams& text = object->text_params;
-
-      rect.left = found.left;
-      rect.top = found.top;
-      rect.width = found.width;
-      rect.height = found.height;
-      rect.has_bg_color = 0;
-      rect.bg_color = {1, 1, 0, 0.4};
-      rect.border_width = 3;
-      rect.border_color = {1, 0, 0, 1};
-      rect.left /= ratio;
-      rect.top /= ratio;
-      rect.width /= ratio;
-      rect.height /= ratio;
-
-      object->object_id = UNTRACKED_OBJECT_ID;
-      g_strlcpy(object->obj_label, found.label.c_str(),
-                sizeof object->obj_label);
-      text.display_text = g_strdup(found.label.c_str());
-      text.x_offset = rect.left;
-      text.y_offset = rect.top - 10;
-      styleText(text);
-
-      nvds_add_obj_meta_to_frame(&frame, object, nullptr);
-    }
-  }
-
-  void attachToObject(NvDsObjectMeta& object, std::span<const Detection> detections) {
-    if (detections.empty()) return;
-    const char* label = detections.front().label.c_str();
-    NvDsBatchMeta* batch = object.base_meta.batch_meta;
-
-    NvDsClassifierMeta* classifier =
-        nvds_acquire_classifier_meta_from_pool(batch);
-    classifier->unique_component_id = uniqueId_;
-    NvDsLabelInfo* info = nvds_acquire_label_info_meta_from_pool(batch);
-    g_strlcpy(info->result_label, label, sizeof info->result_label);
-    nvds_add_label_info_meta_to_classifier(classifier, info);
-    nvds_add_classifier_meta_to_object(&object, classifier);
-
-    nvds_acquire_meta_lock(batch);
-    NvOSD_TextParams& text = object.text_params;
-    if (text.display_text) {
-      char* joined = g_strconcat(text.display_text, " ", label, nullptr);
-      g_free(text.display_text);
-      text.display_text = joined;
-    } else {
-      text.x_offset = object.rect_params.left;
-      text.y_offset = object.rect_params.top - 10;
-      text.display_text = g_strdup(label);
-      styleText(text);
-    }
-    nvds_release_meta_lock(batch);
+  GstFlowReturn fail(const std::string& why) {
+    GST_ELEMENT_ERROR(element(), STREAM, FAILED, ("%s", why.c_str()), (NULL));
+    return GST_FLOW_ERROR;
   }
 };
 

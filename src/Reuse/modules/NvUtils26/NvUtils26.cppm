@@ -20,6 +20,7 @@ export import :DeviceImageBuffer;
 export import :DeviceStridedDataBuffer;
 export import :Error;
 export import :Filtering;
+export import :Handles;
 export import :HostImageBuffer;
 export import :HostStridedDataBuffer;
 export import :ImageTraits;

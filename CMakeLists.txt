@@ -91,7 +91,7 @@ endfunction()
 
 function(add_partitioned_module_library name)
     file(GLOB units CONFIGURE_DEPENDS ${MODULE_DIR}/${name}/*.cppm)
-    list(FILTER units EXCLUDE REGEX "((Highs|Scip)Columns|NvUtils26/Surface)\\.cppm$")
+    list(FILTER units EXCLUDE REGEX "((Highs|Scip)Columns|NvUtils26/(Surface|DeepStream))\\.cppm$")
     add_module_library(${name} ${units})
 endfunction()
 
@@ -203,6 +203,12 @@ target_link_libraries(NvUtils26Surface PUBLIC
         ${DEEPSTREAM_nvbufsurface}
         ${DEEPSTREAM_nvbufsurftransform})
 
+add_module_library(NvUtils26DeepStream ${MODULE_DIR}/NvUtils26/DeepStream.cppm)
+target_link_libraries(NvUtils26DeepStream PUBLIC
+        NvUtils26Surface
+        PkgConfig::GSTREAMER
+        ${DEEPSTREAM_LIBRARIES})
+
 add_gstutils26_plugin(GstDsExample nvdsgst_dsexample
         src/Examples/GstUtils26/gstdsexample.cpp)
 target_include_directories(GstDsExample SYSTEM PRIVATE
@@ -210,7 +216,7 @@ target_include_directories(GstDsExample SYSTEM PRIVATE
 target_link_libraries(GstDsExample PRIVATE
         PkgConfig::GSTVIDEO
         ${DEEPSTREAM_LIBRARIES}
-        NvUtils26Surface)
+        NvUtils26DeepStream)
 target_compile_definitions(GstDsExample PRIVATE DS_VERSION="4.0.1")
 set_property(TARGET GstDsExample APPEND PROPERTY
         INSTALL_RPATH ${DEEPSTREAM_DIR}/lib)
@@ -255,3 +261,11 @@ add_executable(PropertyInitDemo
 
 target_link_libraries(PropertyInitDemo PRIVATE MetaUtils26 StringConverter26)
 
+
+enable_testing()
+foreach(test Geometry Guard)
+    add_executable(${test}Tests src/Tests/${test}Tests.cpp)
+    add_test(NAME ${test} COMMAND ${test}Tests)
+endforeach()
+target_link_libraries(GeometryTests PRIVATE ImageUtils26)
+target_link_libraries(GuardTests PRIVATE GstUtils26)

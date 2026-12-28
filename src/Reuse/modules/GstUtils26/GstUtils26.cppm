@@ -12,6 +12,7 @@
 
 export module GstUtils26;
 
+export import :Guard;
 export import :EnumType;
 export import :Plugin;
 export import :PropDesc;

@@ -16,5 +16,6 @@ export import :Abbreviated;
 export import :BufferAdaptor;
 export import :BufferBase;
 export import :CoreAbbreviated;
+export import :Geometry;
 export import :ImageTraits;
 export import :TypedValues;
