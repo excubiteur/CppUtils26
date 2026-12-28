@@ -10,7 +10,8 @@ inline void expect(bool ok, std::string_view what) {
 }
 
 inline void solveOptimally(SafeArray26::SolverColumns& solver) {
-  expect(solver.solve() == SafeArray26::Status::optimal, "not solved to optimality");
+  expect(solver.solve() == SafeArray26::Status::optimal,
+         "not solved to optimality");
 }
 
 inline void expectObjective(const SafeArray26::SolverColumns& solver,
@@ -31,6 +32,21 @@ int runOnBothSolvers(std::string_view name, Model model) {
     std::println("{} / SCIP", name);
     SafeArray26::ScipColumns scip;
     model(scip);
+  } catch (const std::exception& e) {
+    std::println(std::cerr, "{}: {}", name, e.what());
+    return 1;
+  }
+  return 0;
+}
+
+int runOnBothSolversWithData(std::string_view name, auto model, auto& data) {
+  try {
+    std::println("{} / HiGHS", name);
+    SafeArray26::HighsColumns highs;
+    model(highs, data);
+    std::println("{} / SCIP", name);
+    SafeArray26::ScipColumns scip;
+    model(scip, data);
   } catch (const std::exception& e) {
     std::println(std::cerr, "{}: {}", name, e.what());
     return 1;
