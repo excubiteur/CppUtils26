@@ -20,8 +20,57 @@ export module GstUtils26:Value;
 
 import std;
 import :EnumType;
+import MetaUtils26;
 
 export namespace GstUtils26 {
+
+// Array properties are std::vector (any length) or std::array (fixed length),
+// carried as GST_TYPE_ARRAY.
+template <typename T>
+concept StdArray = MetaUtils26::Specializes(^^T, ^^std::array);
+
+template <typename T>
+concept StdVector = MetaUtils26::Specializes(^^T, ^^std::vector);
+
+template <typename T>
+concept ArrayProperty = StdArray<T> || StdVector<T>;
+
+// The GType of a value of type T, matching what paramSpec<T> registers
+template <typename T>
+GType valueType() {
+  if constexpr (std::is_same_v<T, bool>)
+    return G_TYPE_BOOLEAN;
+  else if constexpr (std::is_same_v<T, gint8>)
+    return G_TYPE_CHAR;
+  else if constexpr (std::is_same_v<T, guint8>)
+    return G_TYPE_UCHAR;
+  else if constexpr (std::is_same_v<T, gint>)
+    return G_TYPE_INT;
+  else if constexpr (std::is_same_v<T, guint>)
+    return G_TYPE_UINT;
+  else if constexpr (std::is_same_v<T, gint64>)
+    return G_TYPE_INT64;
+  else if constexpr (std::is_same_v<T, guint64>)
+    return G_TYPE_UINT64;
+  else if constexpr (std::is_same_v<T, glong>)
+    return G_TYPE_LONG;
+  else if constexpr (std::is_same_v<T, gulong>)
+    return G_TYPE_ULONG;
+  else if constexpr (std::is_same_v<T, gfloat>)
+    return G_TYPE_FLOAT;
+  else if constexpr (std::is_same_v<T, gdouble>)
+    return G_TYPE_DOUBLE;
+  else if constexpr (FlagsEnum<T>)
+    return flagsType<T>();
+  else if constexpr (std::is_enum_v<T>)
+    return enumType<T>();
+  else if constexpr (std::is_same_v<T, std::string>)
+    return G_TYPE_STRING;
+  else if constexpr (ArrayProperty<T>)
+    return GST_TYPE_ARRAY;
+  else
+    static_assert(false, "unsupported property type");
+}
 
 // Read a GValue holding the GType that paramSpec<T> registers.
 template <typename T>
@@ -55,6 +104,21 @@ T getValue(const GValue* v) {
   else if constexpr (std::is_same_v<T, std::string>) {
     const char* s = g_value_get_string(v);
     return s ? s : "";
+  } else if constexpr (ArrayProperty<T>) {
+    auto elements =
+        std::views::iota(0u, gst_value_array_get_size(v)) |
+        std::views::transform([v](guint i) {
+          return getValue<typename T::value_type>(
+              gst_value_array_get_value(v, i));
+        });
+    if constexpr (StdVector<T>)
+      return elements | std::ranges::to<T>();
+    else {
+      T result{};
+      std::ranges::copy(elements | std::views::take(result.size()),
+                        result.begin());
+      return result;
+    }
   } else
     static_assert(false, "unsupported property type");
 }
@@ -139,6 +203,20 @@ class GAny {
 
   GAny& operator=(const std::string& v) {
     g_value_set_string(ptr_, v.c_str());
+    return *this;
+  }
+
+  // Replaces the contents of a GST_TYPE_ARRAY value
+  template <ArrayProperty A>
+  GAny& operator=(const A& items) {
+    using E = typename A::value_type;
+    g_value_reset(ptr_);
+    for (const auto& item : items) {
+      GValue element = G_VALUE_INIT;
+      g_value_init(&element, valueType<E>());
+      GAny{&element} = item;
+      gst_value_array_append_and_take_value(ptr_, &element);
+    }
     return *this;
   }
 

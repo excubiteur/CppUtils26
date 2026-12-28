@@ -173,9 +173,21 @@ class TransformWrapper {
                           GParamSpec* pspec) {
     PropList::WithRuntimeIndex(prop_id - 1, [&]<typename P>(P) {
       using Def = typename P::Def;
-      if constexpr (Def::writable)
+      if constexpr (Def::writable) {
+        if constexpr (StdArray<typename Def::type>) {
+          constexpr std::size_t size = std::tuple_size_v<typename Def::type>;
+          if (gst_value_array_get_size(value) != size) {
+            g_warning("%s", std::format("property '{}' needs exactly {} "
+                                        "elements, got {}",
+                                        P::Name, size,
+                                        gst_value_array_get_size(value))
+                                .c_str());
+            return;
+          }
+        }
         Def::set(*getTransformPtr(object),
                  GAnyConst{value}.template get<typename Def::type>());
+      }
     });
   }
 
@@ -195,6 +207,11 @@ class TransformWrapper {
           if constexpr (requires { P::info.flags; }) bits |= P::info.flags;
           return static_cast<GParamFlags>(bits);
         }();
+
+        // CONSTRUCT would overwrite the default with an empty array
+        static_assert(!ArrayProperty<typename Def::type> ||
+                          !(flags & G_PARAM_CONSTRUCT),
+                      "array properties cannot be G_PARAM_CONSTRUCT");
 
         g_object_class_install_property(
             klass, I::value + 1,

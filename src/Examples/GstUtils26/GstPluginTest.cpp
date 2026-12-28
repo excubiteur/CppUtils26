@@ -16,6 +16,12 @@ enum class Mode { off, fast, high_quality };
 
 enum class[[= flagsEnum]] Channels : unsigned { red = 1, green = 2, blue = 4 };
 
+using Ints = std::vector<int>;
+using Weights = std::array<double, 3>;
+using Names = std::vector<std::string>;
+using Modes = std::vector<Mode>;
+using Switches = std::vector<bool>;
+
 std::atomic<int> destroyed = 0, buffers = 0;
 
 class Probe
@@ -46,6 +52,18 @@ class Probe
                             Channels::red | Channels::blue}>]] Channels
       channels_;
   [[= GetterSetter<"bare">]] unsigned bare_;
+  [[= GetterSetter<"ids", NumericPropDesc{Nick{"Ids"}, Blurb{"i"}, 0, 100,
+                                          std::array{1, 2, 3}}>]] Ints ids_;
+  [[= GetterSetter<"weights",
+                   NumericPropDesc{Nick{"Weights"}, Blurb{"w"}, 0.0, 1.0,
+                                   std::array{0.25, 0.5, 0.25}}>]] Weights
+      weights_;
+  [[= GetterSetter<"names", PropDesc{Nick{"Names"}, Blurb{"n"},
+                                     strings("a", "bc")}>]] Names names_;
+  [[= GetterSetter<"modes", PropDesc{Nick{"Modes"}, Blurb{"m"},
+                                     std::array{Mode::off, Mode::fast}}>]] Modes
+      modes_;
+  [[= GetterSetter<"switches">]] Switches switches_;
   [[= Getter<"frames">]] std::uint64_t frames_;
   int scale_;
   std::string secret_;
@@ -148,11 +166,34 @@ Result<> set(GstElement* element, const char* name, const T& v,
 }
 
 auto printable(const auto& v) {
-  if constexpr (std::is_enum_v<std::remove_cvref_t<decltype(v)>>)
+  using V = std::remove_cvref_t<decltype(v)>;
+  if constexpr (std::is_enum_v<V>)
     return std::to_underlying(v);
+  else if constexpr (ArrayProperty<V>)
+    return v |
+           std::views::transform([](const auto& x) { return printable(x); });
   else
     return v;
 }
+
+// Counts warnings instead of printing them, while in scope
+class WarningCounter {
+  int count_ = 0;
+  GLogFunc previous_;
+
+  static void handle(const gchar*, GLogLevelFlags, const gchar*,
+                     gpointer self) {
+    ++static_cast<WarningCounter*>(self)->count_;
+  }
+
+ public:
+  WarningCounter() : previous_(g_log_set_default_handler(handle, this)) {}
+  ~WarningCounter() { g_log_set_default_handler(previous_, nullptr); }
+  WarningCounter(const WarningCounter&) = delete;
+  WarningCounter& operator=(const WarningCounter&) = delete;
+
+  int count() const { return count_; }
+};
 
 template <typename T>
 Result<> expectProperty(
@@ -266,6 +307,47 @@ Result<> registerElements() {
 // Tests
 // ------------------------------------------------------------
 
+Result<> testArrayProperties(GstElement* e) {
+  auto checked =
+      ExpectedTuple(has<Ints>(e, "ids", {1, 2, 3}))
+          .Append(has<Weights>(e, "weights", {0.25, 0.5, 0.25}))
+          .Append(has<Names>(e, "names", {"a", "bc"}))
+          .Append(has<Modes>(e, "modes", {Mode::off, Mode::fast}))
+          .Append(has<Switches>(e, "switches", {}))
+          // A vector may change length, including to empty
+          .Append(put(e, "ids", Ints{4, 5, 6, 7}))
+          .Append(has<Ints>(e, "ids", {4, 5, 6, 7}))
+          .Append(put(e, "ids", Ints{}))
+          .Append(has<Ints>(e, "ids", {}))
+          .Append(put(e, "weights", Weights{0.0, 0.0, 1.0}))
+          .Append(put(e, "names", Names{"x", "", "z"}))
+          .Append(put(e, "modes", Modes{Mode::high_quality}))
+          .Append(put(e, "switches", Switches{true, false, true}))
+          .Append(has<Weights>(e, "weights", {0.0, 0.0, 1.0}))
+          .Append(has<Names>(e, "names", {"x", "", "z"}))
+          .Append(has<Modes>(e, "modes", {Mode::high_quality}))
+          .Append(has<Switches>(e, "switches", {true, false, true}))
+          // The gst-launch syntax
+          .Append([e] -> Result<> {
+            gst_util_set_object_arg(G_OBJECT(e), "ids", "<8, 9>");
+            gst_util_set_object_arg(G_OBJECT(e), "modes", "<fast, off>");
+            return {};
+          })
+          .Append(has<Ints>(e, "ids", {8, 9}))
+          .Append(has<Modes>(e, "modes", {Mode::fast, Mode::off}));
+  if (!checked) return std::unexpected(std::move(checked).error());
+
+  // Rejected writes warn and leave the value alone
+  WarningCounter warnings;
+  auto rejected =
+      ExpectedTuple(put(e, "weights", std::vector{0.5, 0.5}))  // too short
+          .Append(put(e, "ids", Ints{1, 101}))  // element out of range
+          .Append(has<Weights>(e, "weights", {0.0, 0.0, 1.0}))
+          .Append(has<Ints>(e, "ids", {8, 9}));
+  if (!rejected) return std::unexpected(std::move(rejected).error());
+  return expect(warnings.count() == 2);
+}
+
 Result<> testProperties() {
   auto element = make("probe");
   if (!element) return std::unexpected(std::move(element).error());
@@ -313,6 +395,8 @@ Result<> testProperties() {
           .Append(has<int>(e, "scale", 5))
           .Append(has<std::string>(e, "echo", "s3"));
   if (!checked) return std::unexpected(std::move(checked).error());
+
+  if (auto ok = testArrayProperties(e); !ok) return ok;
 
   element->reset();
   return expect(destroyed == 1);
