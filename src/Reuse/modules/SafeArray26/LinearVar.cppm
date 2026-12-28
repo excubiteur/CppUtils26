@@ -16,6 +16,7 @@ import std;
 export import MetaUtils26;
 import :Abstract;
 import :SolverColumns;
+import :Expression;
 
 export namespace SafeArray26 {
 
@@ -41,9 +42,6 @@ struct LinearModel {};
 namespace SafeArray26 {
 
 namespace Private {
-template <class T>
-concept Arithmetic = std::is_arithmetic_v<std::remove_cvref_t<T>>;
-
 template <class Index, class Set>
 [[nodiscard]] bool belongs_to(const Index& index, const Set* expected) {
   const auto& owner = index.set();
@@ -80,7 +78,7 @@ class IndexedLinearVar : public IndexedLinearVarBase {
   static constexpr auto name = UniqueName;
 
   class LinearVar;
-  using LinearExpression = std::vector<LinearVar>;
+  using LinearExpression = Expr;
 
   class LinearVar {
    public:
@@ -97,30 +95,23 @@ class IndexedLinearVar : public IndexedLinearVarBase {
              m_owner->linear_position(m_indices);
     }
 
-    template <Private::Arithmetic Scalar>
-    friend LinearVar operator*(Scalar scalar, LinearVar term) {
-      term.m_coefficient *= static_cast<CoefficientType>(scalar);
-      return term;
+    using sum_type = Expr;
+    [[nodiscard]] Expr toExpr() const {
+      return Expr{m_owner->m_solver,
+                  Term{column(), static_cast<double>(m_coefficient)}};
     }
-    template <Private::Arithmetic Scalar>
-    friend LinearVar operator*(LinearVar term, Scalar scalar) {
-      return static_cast<CoefficientType>(scalar) * std::move(term);
+
+    // Declarations on the underlying column, ignoring the term's coefficient.
+    void bounds(double lower, double upper) const {
+      m_owner->m_solver->setBounds(column(), lower, upper);
     }
-    friend LinearExpression operator+(LinearVar lhs, LinearVar rhs) {
-      return {std::move(lhs), std::move(rhs)};
+    void integer() const { m_owner->m_solver->setInteger(column(), true); }
+    void binary() const {
+      bounds(0.0, 1.0);
+      integer();
     }
-    friend LinearExpression operator+(LinearExpression lhs, LinearVar rhs) {
-      lhs.push_back(std::move(rhs));
-      return lhs;
-    }
-    friend LinearExpression operator+(LinearVar lhs, LinearExpression rhs) {
-      rhs.insert(rhs.begin(), std::move(lhs));
-      return rhs;
-    }
-    friend LinearExpression operator+(LinearExpression lhs,
-                                      const LinearExpression& rhs) {
-      lhs.insert(lhs.end(), rhs.begin(), rhs.end());
-      return lhs;
+    [[nodiscard]] double solution() const {
+      return m_owner->m_solver->solution(column());
     }
 
    private:
@@ -155,26 +146,24 @@ class IndexedLinearVar : public IndexedLinearVarBase {
   }
 
   // Replaces this variable's objective coefficients; repeated indices add up.
-  IndexedLinearVar& operator=(const LinearExpression& expression) {
+  IndexedLinearVar& operator=(const Expr& expression) {
     // Check every term first, so a bad one leaves the solver untouched.
-    for (const auto& term : expression) {
-      if (term.m_owner != this)
+    if (expression.solver() && expression.solver() != m_solver)
+      throw std::invalid_argument("Expression belongs to another solver.");
+    for (const auto& term : expression.terms())
+      if (term.column < m_firstIndexInModel ||
+          term.column >= m_firstIndexInModel + m_size)
         throw std::invalid_argument(
             "Expression contains a term from another IndexedLinearVar.");
-      (void)linear_position(term.m_indices);
-    }
     for (std::size_t p = 0; p < m_size; ++p)
       m_solver->setCost(m_firstIndexInModel + p, 0.0);
-    for (const auto& term : expression) {
-      const auto column = term.column();
-      m_solver->setCost(column, m_solver->cost(column) +
-                                    static_cast<double>(term.m_coefficient));
-    }
+    for (const auto& term : expression.compacted())
+      m_solver->setCost(term.column, term.coefficient);
     return *this;
   }
 
   IndexedLinearVar& operator=(const LinearVar& term) {
-    return *this = LinearExpression{term};
+    return *this = term.toExpr();
   }
 
   template <class... Indices>

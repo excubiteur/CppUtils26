@@ -313,6 +313,11 @@ export namespace SafeArray26 {
 // block. Existing blocks remain shared and address-stable. An index-set type
 // may identify only one block in a Data object.
 
+template <class Array>
+using TableRow = std::tuple<
+    std::string,
+    std::vector<typename Private::safe_array_traits<Array>::value_type>>;
+
 template <class... Blocks>
 class Data {
   static_assert(
@@ -348,6 +353,113 @@ class Data {
 
     std::vector<Row> rows(input);
     return init_rows<Set, Arrays...>(std::move(rows));
+  }
+
+  // A set with no arrays: AMPL's `set ORIG := GARY CLEV PITT;`.
+  template <class Set>
+    requires Private::is_base_set_v<Set> &&
+             (Private::matching_type_count_v<Set, Blocks...> == 0)
+  [[nodiscard]] auto set(std::initializer_list<std::string> keys) const {
+    std::vector<std::tuple<std::string>> rows;
+    for (const auto& key : keys) rows.emplace_back(key);
+    return init_rows<Set>(std::move(rows));
+  }
+
+  // AMPL's `1..n`: a set whose keys are "1" to "n".
+  template <class Set>
+    requires Private::is_base_set_v<Set> &&
+             (Private::matching_type_count_v<Set, Blocks...> == 0)
+  [[nodiscard]] auto set(std::size_t n) const {
+    std::vector<std::tuple<std::string>> rows;
+    for (std::size_t i = 1; i <= n; ++i) rows.emplace_back(std::to_string(i));
+    return init_rows<Set>(std::move(rows));
+  }
+
+  // A parameter array, of any rank, over sets already in this Data.
+  template <class Array>
+    requires Private::is_safe_array_v<Array> &&
+             (Private::matching_type_count_v<Array, Blocks...> == 0)
+  [[nodiscard]] auto param(typename Private::safe_array_traits<
+                           Array>::value_type fill = {}) const {
+    auto object = make_array<Array>(
+        static_cast<typename Private::safe_array_traits<Array>::index_sets*>(
+            nullptr));
+    std::ranges::fill(*object, fill);
+    using Stored = Private::stored_var<Array>;
+    return Data<Blocks..., Stored>{
+        std::tuple_cat(m_blocks, std::tuple<Stored>{Stored{std::move(object)}})};
+  }
+
+  // Fill a matrix as AMPL prints it: column keys, then one (key, values) row per
+  // member of the first set. Every row and column must appear exactly once.
+  template <class Array>
+  void table(std::initializer_list<std::string> columns,
+             std::initializer_list<TableRow<Array>> rows) {
+    using Sets = typename Private::safe_array_traits<Array>::index_sets;
+    using R = std::tuple_element_t<0, Sets>;
+    using C = std::tuple_element_t<1, Sets>;
+    auto& array = get<Array>();
+    fill_table<R, C>(columns, rows, [&](auto r, auto c, const auto& v) {
+      array[r, c] = v;
+    });
+  }
+
+  // AMPL's (tr): the rows of the table are members of the second set.
+  template <class Array>
+  void tableTransposed(std::initializer_list<std::string> columns,
+                       std::initializer_list<TableRow<Array>> rows) {
+    using Sets = typename Private::safe_array_traits<Array>::index_sets;
+    using R = std::tuple_element_t<1, Sets>;
+    using C = std::tuple_element_t<0, Sets>;
+    auto& array = get<Array>();
+    fill_table<R, C>(columns, rows, [&](auto r, auto c, const auto& v) {
+      array[c, r] = v;
+    });
+  }
+
+  // One [*,*,key] slice of a three-dimensional array.
+  template <class Array>
+  void slice(const std::string& key,
+             std::initializer_list<std::string> columns,
+             std::initializer_list<TableRow<Array>> rows) {
+    using Sets = typename Private::safe_array_traits<Array>::index_sets;
+    using R = std::tuple_element_t<0, Sets>;
+    using C = std::tuple_element_t<1, Sets>;
+    using K = std::tuple_element_t<2, Sets>;
+    const auto k = index<K>(key);
+    auto& array = get<Array>();
+    fill_table<R, C>(columns, rows, [&](auto r, auto c, const auto& v) {
+      array[r, c, k] = v;
+    });
+  }
+
+  // A sparse subset of From x To, such as `set LINKS within {ORIG,DEST}`. Tail
+  // and Head give the typed end points of each arc; Values are its parameters.
+  template <class Set, class Tail, class Head, class... Arrays>
+    requires Private::is_base_set_v<Set>
+  [[nodiscard]] auto arcs(
+      std::initializer_list<std::tuple<
+          std::string, std::string,
+          typename Private::safe_array_traits<Arrays>::value_type...>>
+          input) const {
+    using TailIndex = typename Private::safe_array_traits<Tail>::value_type;
+    using HeadIndex = typename Private::safe_array_traits<Head>::value_type;
+    using From = typename TailIndex::SetType;
+    using To = typename HeadIndex::SetType;
+    std::vector<std::tuple<
+        std::string, TailIndex, HeadIndex,
+        typename Private::safe_array_traits<Arrays>::value_type...>>
+        rows;
+    for (const auto& row : input) {
+      std::apply(
+          [&](const auto& from, const auto& to, const auto&... values) {
+            rows.emplace_back(from + "," + to,
+                              index_of_base<From>(from),
+                              index_of_base<To>(to), values...);
+          },
+          row);
+    }
+    return init_rows<Set, Tail, Head, Arrays...>(std::move(rows));
   }
 
   // Add a decision variable over index sets already in this Data. Its columns
@@ -444,6 +556,38 @@ class Data {
   [[nodiscard]] auto make_var(SolverColumns& solver,
                               std::tuple<const Sets*...>*) const {
     return std::make_shared<Var>(solver, get<Sets>()...);
+  }
+
+  // index<Set>() for an AbstractIndexSet<Name> base of a declared set.
+  template <class Base>
+  [[nodiscard]] auto index_of_base(const std::string& key) const {
+    return index<AbstractIndexBaseSet<Base::name>>(key);
+  }
+
+  template <class Array, class... Sets>
+  [[nodiscard]] auto make_array(std::tuple<Sets...>*) const {
+    return std::make_shared<Array>(get<Sets>()...);
+  }
+
+  template <class R, class C, class Rows, class Store>
+  void fill_table(std::initializer_list<std::string> columns, const Rows& rows,
+                  Store store) const {
+    const std::set<std::string> uniqueColumns(columns);
+    std::set<std::string> uniqueRows;
+    for (const auto& [key, values] : rows) {
+      uniqueRows.insert(key);
+      if (values.size() != columns.size())
+        throw std::invalid_argument("Table row has the wrong length: " + key);
+    }
+    if (uniqueColumns.size() != columns.size() ||
+        columns.size() != size<C>() || uniqueRows.size() != rows.size() ||
+        rows.size() != size<R>())
+      throw std::invalid_argument("Table does not cover its index sets");
+    for (const auto& [key, values] : rows) {
+      std::size_t n = 0;
+      for (const auto& column : columns)
+        store(index<R>(key), index<C>(column), values[n++]);
+    }
   }
 
   template <class Set, class... Arrays, class Key, class... Values>

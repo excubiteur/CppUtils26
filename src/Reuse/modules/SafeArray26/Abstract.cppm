@@ -23,6 +23,8 @@ export namespace SafeArray26 {
 
 template <typename AbstractIndexSetT>
 class AbstractIndexIterator;
+template <MetaUtils26::FixedString UniqueName>
+class AbstractIndexSet;
 
 template <typename AbstractIndexSetT>
 class AbstractIndex {
@@ -78,6 +80,7 @@ class AbstractIndexIterator {
  private:
   friend AbstractIndexSetT;
 
+  friend class AbstractIndexSet<AbstractIndexSetT::name>;
   AbstractIndexIterator(const AbstractIndexSetT* set, std::size_t index)
       : m_set(set), m_index(index) {}
 
@@ -96,6 +99,11 @@ class AbstractIndexSet {
       : m_cardinality(cardinality) {}
 
   std::size_t cardinality() const noexcept { return m_cardinality; }
+  [[nodiscard]] IndexType at(std::size_t position) const {
+    if (position >= m_cardinality)
+      throw std::out_of_range("Position is outside the index set");
+    return *AbstractIndexIterator<type>{this, position};
+  }
   AbstractIndexIterator<type> begin() const { return {this, 0}; }
   AbstractIndexIterator<type> end() const { return {this, m_cardinality}; }
 
@@ -245,6 +253,17 @@ class AbstractSafeArray {
 
 inline constexpr auto& Transform = std::ranges::views::transform;
 
+// The type a Sum of T accumulates into. Variable references name theirs.
+template <class T>
+struct SumValue {
+  using type = T;
+};
+template <class T>
+  requires requires { typename T::sum_type; }
+struct SumValue<T> {
+  using type = typename T::sum_type;
+};
+
 template <typename Proj>
 struct SumProjFn : std::ranges::range_adaptor_closure<SumProjFn<Proj>> {
   [[no_unique_address]] Proj proj;
@@ -253,12 +272,19 @@ struct SumProjFn : std::ranges::range_adaptor_closure<SumProjFn<Proj>> {
 
   template <std::ranges::input_range R>
   constexpr auto operator()(R&& r) const {
-    using T = std::remove_cvref_t<
-        std::invoke_result_t<const Proj&, std::ranges::range_reference_t<R>>>;
+    using T = typename SumValue<std::remove_cvref_t<std::invoke_result_t<
+        const Proj&, std::ranges::range_reference_t<R>>>>::type;
 
     return std::ranges::fold_left(
         std::forward<R>(r), T{},
-        [&](auto acc, auto&& value) { return acc + std::invoke(proj, value); });
+        [&](T acc, auto&& value) {
+          if constexpr (requires { acc += std::invoke(proj, value); }) {
+            acc += std::invoke(proj, value);
+            return acc;
+          } else {
+            return T(acc + std::invoke(proj, value));
+          }
+        });
   }
 };
 
@@ -266,7 +292,7 @@ struct SumFn : std::ranges::range_adaptor_closure<SumFn> {
   // Sum(range)
   template <std::ranges::input_range R>
   constexpr auto operator()(R&& r) const {
-    return SumProjFn<std::identity>{}(std::forward<R>(r));
+    return SumProjFn<std::identity>{std::identity{}}(std::forward<R>(r));
   }
 
   // Sum(projection)

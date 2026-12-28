@@ -14,6 +14,7 @@ export module SafeArray26;
 
 export import :Abbreviated;
 export import :Abstract;
+export import :Expression;
 export import :Initialize;
 export import :LinearVar;
 export import :SolverColumns;

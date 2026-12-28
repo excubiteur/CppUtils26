@@ -256,6 +256,17 @@ target_link_libraries(Experiment2 PRIVATE  boost::boost)
 add_executable(HiGHGS_prod src/Examples/HiGHGS/prod.cpp)
 target_link_libraries(HiGHGS_prod PRIVATE SafeArray26Highs)
 enable_testing()
+add_test(NAME HiGHGS_prod COMMAND HiGHGS_prod)
+
+# The AMPL book examples solve each model with both backends.
+if(TARGET SafeArray26Scip)
+    foreach(model steelpl2 transp3 multmip3 sched multmip1)
+        add_executable(AMPL_${model} src/Examples/AMPL/${model}.cpp)
+        target_link_libraries(AMPL_${model} PRIVATE
+            SafeArray26Highs SafeArray26Scip)
+        add_test(NAME AMPL_${model} COMMAND AMPL_${model})
+    endforeach()
+endif()
 add_executable(StringConverter26Tests src/Examples/StringConverter26/StringConverter26Tests.cpp)
 target_link_libraries(StringConverter26Tests PRIVATE StringConverter26)
 target_compile_options(StringConverter26Tests PRIVATE -Wall -Wextra)
