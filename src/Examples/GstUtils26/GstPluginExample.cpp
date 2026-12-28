@@ -1,6 +1,6 @@
 // Using template metaprogramming and C++26 reflection
 // to allow gstreamer plugin elements to be written as
-// C++ classes with annotations. WIP
+// C++ classes with annotations.
 
 // The name of the plugin is defined externally with
 // add_gstutils26_plugin in cmake because gstreamer has a plugin
