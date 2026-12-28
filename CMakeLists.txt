@@ -152,8 +152,7 @@ add_module_library(SafeArray26Highs ${MODULE_DIR}/SafeArray26/HighsColumns.cppm)
 target_link_libraries(SafeArray26Highs PUBLIC SafeArray26 highs::highs scip::scip)
 
 add_module_library(SafeArray26Scip ${MODULE_DIR}/SafeArray26/ScipColumns.cppm)
-target_include_directories(SafeArray26Scip PUBLIC ${SCIP_INCLUDE_DIRS})
-target_link_libraries(SafeArray26Scip PUBLIC SafeArray26 ${SCIP_LIBRARIES})
+target_link_libraries(SafeArray26Scip PUBLIC SafeArray26 highs::highs scip::scip)
 
 # ---------------------------------------------------------------------------
 # Examples
