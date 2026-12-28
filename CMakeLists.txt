@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 4.2)
 
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "" FORCE)
+endif()
+
 if(NOT DEFINED CACHE{CONAN_INSTALLED})
     find_program(CONAN_CMD conan REQUIRED)
     execute_process(
@@ -15,7 +19,7 @@ if(NOT DEFINED CACHE{CONAN_INSTALLED})
     set(CONAN_INSTALLED TRUE CACHE INTERNAL "")
 endif()
 
-set(CMAKE_TOOLCHAIN_FILE ${CMAKE_SOURCE_DIR}/../conan/CppUtils26/build/debug/generators/conan_toolchain.cmake)
+set(CMAKE_TOOLCHAIN_FILE ${CMAKE_SOURCE_DIR}/../conan/CppUtils26/build/${CMAKE_BUILD_TYPE}/generators/conan_toolchain.cmake)
 
 project(CppUtils26 LANGUAGES CXX)
 
@@ -27,6 +31,9 @@ set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_CXX_SCAN_FOR_MODULES ON)
+# The GStreamer plugin is a shared object and links the static module libraries.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 add_compile_options(-freflection)
 
@@ -46,50 +53,6 @@ set(IPP_DIR /opt/intel/oneapi/ipp/latest/lib/cmake/ipp)
 set(IPP_SHARED OFF)              # static; ON for shared
 find_package(IPP CONFIG REQUIRED)  # uppercase IPP
 
-add_executable(NPPDistanceTransform src/Examples/NPPDistanceTransform.cpp)
-
-target_link_libraries(NPPDistanceTransform PRIVATE 
-    boost::boost  
-    CUDA::cuda_driver 
-    CUDA::cudart 
-    CUDA::nppc
-    CUDA::nppial
-    CUDA::nppicc
-    CUDA::nppidei	
-    CUDA::nppif
-    CUDA::nppig
-    CUDA::nppim	
-    CUDA::nppist	
-    CUDA::nppisu	
-    CUDA::nppitc	
-    CUDA::npps	
-    magic_enum::magic_enum)
-
-target_include_directories(NPPDistanceTransform PRIVATE
-    src/Reuse/include    
-)
-
-add_executable(IPPDistanceTransform src/Examples/IPPDistanceTransform.cpp)
-
-target_link_libraries(IPPDistanceTransform PRIVATE     boost::boost  
-    IPP::ippcv IPP::ippcc IPP::ippi IPP::ipps IPP::ippvm IPP::ippcore)
-
-target_include_directories(IPPDistanceTransform PRIVATE
-    src/Reuse/include    
-)
-
-add_executable(ExpectedTuple src/Examples/ExpectedTuple.cpp)
-
-target_include_directories(ExpectedTuple PRIVATE
-    src/Reuse/include    
-)
-
-add_executable(OptionalTuple src/Examples/OptionalTuple.cpp)
-
-target_include_directories(OptionalTuple PRIVATE
-    src/Reuse/include    
-)
-
 find_package(PkgConfig REQUIRED)
 
 pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET
@@ -98,17 +61,103 @@ pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET
     gstreamer-controller-1.0
 )
 
+# SCIP is optional: SafeArray26.Scip is only built when it is installed.
+find_package(SCIP CONFIG QUIET)
+
+# ---------------------------------------------------------------------------
+# Module libraries
+# ---------------------------------------------------------------------------
+set(MODULE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/Reuse/modules)
+set(INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/Reuse/include)
+
+function(add_module_library name)
+    add_library(${name} STATIC)
+    add_library(CppUtils26::${name} ALIAS ${name})
+    target_sources(${name} PUBLIC
+        FILE_SET CXX_MODULES BASE_DIRS ${MODULE_DIR} FILES ${ARGN})
+    target_compile_features(${name} PUBLIC cxx_std_26)
+endfunction()
+
+function(add_partitioned_module_library name)
+    file(GLOB units CONFIGURE_DEPENDS ${MODULE_DIR}/${name}/*.cppm)
+    list(FILTER units EXCLUDE REGEX "(Highs|Scip)Columns\\.cppm$")
+    add_module_library(${name} ${units})
+endfunction()
+
+add_partitioned_module_library(MetaUtils26)
+target_include_directories(MetaUtils26 PRIVATE ${INCLUDE_DIR})
+target_link_libraries(MetaUtils26 PUBLIC boost::boost)
+
+add_partitioned_module_library(ImageUtils26)
+target_link_libraries(ImageUtils26 PUBLIC MetaUtils26)
+
+add_partitioned_module_library(NvUtils26)
+target_link_libraries(NvUtils26 PUBLIC
+    ImageUtils26
+    CUDA::cuda_driver
+    CUDA::cudart
+    CUDA::nppc
+    CUDA::nppial
+    CUDA::nppicc
+    CUDA::nppidei
+    CUDA::nppif
+    CUDA::nppig
+    CUDA::nppim
+    CUDA::nppist
+    CUDA::nppisu
+    CUDA::nppitc
+    CUDA::npps)
+
+add_partitioned_module_library(IppUtils26)
+target_link_libraries(IppUtils26 PUBLIC
+    ImageUtils26
+    IPP::ippcv IPP::ippcc IPP::ippi IPP::ipps IPP::ippvm IPP::ippcore)
+
+add_partitioned_module_library(GstUtils26)
+target_link_libraries(GstUtils26 PUBLIC MetaUtils26 PkgConfig::GSTREAMER)
+
+# Header-only: as a module it crashes GCC 16.2 when a consumer instantiates it.
+add_library(StringConverter26 INTERFACE)
+add_library(CppUtils26::StringConverter26 ALIAS StringConverter26)
+target_include_directories(StringConverter26 INTERFACE ${INCLUDE_DIR})
+target_link_libraries(StringConverter26 INTERFACE boost::boost)
+
+add_partitioned_module_library(SafeArray26)
+target_link_libraries(SafeArray26 PUBLIC MetaUtils26)
+
+add_module_library(SafeArray26Highs ${MODULE_DIR}/SafeArray26/HighsColumns.cppm)
+target_link_libraries(SafeArray26Highs PUBLIC SafeArray26 highs::highs)
+
+if(SCIP_FOUND)
+    add_module_library(SafeArray26Scip ${MODULE_DIR}/SafeArray26/ScipColumns.cppm)
+    target_include_directories(SafeArray26Scip PUBLIC ${SCIP_INCLUDE_DIRS})
+    target_link_libraries(SafeArray26Scip PUBLIC SafeArray26 ${SCIP_LIBRARIES})
+endif()
+
+# ---------------------------------------------------------------------------
+# Examples
+# ---------------------------------------------------------------------------
+add_executable(NPPDistanceTransform src/Examples/NPPDistanceTransform.cpp)
+
+target_link_libraries(NPPDistanceTransform PRIVATE NvUtils26 magic_enum::magic_enum)
+
+add_executable(IPPDistanceTransform src/Examples/IPPDistanceTransform.cpp)
+
+target_link_libraries(IPPDistanceTransform PRIVATE IppUtils26)
+
+add_executable(ExpectedTuple src/Examples/ExpectedTuple.cpp)
+
+target_link_libraries(ExpectedTuple PRIVATE MetaUtils26)
+
+add_executable(OptionalTuple src/Examples/OptionalTuple.cpp)
+
+target_link_libraries(OptionalTuple PRIVATE MetaUtils26)
+
 add_library(GstPluginExample MODULE
     src/Examples/GstUtils26/GstPluginExample.cpp
 )
 
-target_include_directories(GstPluginExample PRIVATE
-    src/Reuse/include    
-)
-
-target_link_libraries(GstPluginExample
-    PRIVATE PkgConfig::GSTREAMER     boost::boost  
-)
+target_link_libraries(GstPluginExample PRIVATE GstUtils26)
 
 target_compile_definitions(GstPluginExample PRIVATE
     PACKAGE="gst-plugin-example"
@@ -130,25 +179,13 @@ install(TARGETS GstPluginExample
 add_executable(GstPluginTest  src/Examples/GstUtils26/GstPluginTest.cpp
 )
 
-target_include_directories(GstPluginTest PRIVATE
-    src/Reuse/include    
-)
-
-target_link_libraries(GstPluginTest
-    PRIVATE PkgConfig::GSTREAMER     boost::boost  
-)
+target_link_libraries(GstPluginTest PRIVATE GstUtils26)
 
 add_executable(TypeListTutorial
     src/Examples/TypeListTutorial.cpp
 )
 
-target_include_directories(TypeListTutorial PRIVATE
-    src/Reuse/include    
-)
-
-target_link_libraries(TypeListTutorial
-    boost::boost  
-)
+target_link_libraries(TypeListTutorial PRIVATE MetaUtils26)
 
 add_executable(live555Async26 src/ToDo/live555Async26.cpp)
 target_link_libraries(live555Async26 PRIVATE  live555::live555)
@@ -157,19 +194,15 @@ add_executable(Experiment2 src/ToDo/Experiment2.cpp)
 target_link_libraries(Experiment2 PRIVATE  boost::boost)
 
 add_executable(HiGHGS_prod src/Examples/HiGHGS/prod.cpp)
-target_link_libraries(HiGHGS_prod boost::boost  none)
-target_include_directories(HiGHGS_prod PRIVATE src/Reuse/include    )
-
+target_link_libraries(HiGHGS_prod PRIVATE SafeArray26Highs)
 enable_testing()
 add_executable(StringConverter26Tests src/Examples/StringConverter26/StringConverter26Tests.cpp)
-target_include_directories(StringConverter26Tests PRIVATE src/Reuse/include  )
-target_link_libraries(StringConverter26Tests boost::boost  )
+target_link_libraries(StringConverter26Tests PRIVATE StringConverter26)
 target_compile_options(StringConverter26Tests PRIVATE -Wall -Wextra)
 add_test(NAME StringConverter26Tests COMMAND StringConverter26Tests)
 
 add_executable(StringConverter26Tutorial src/Examples/StringConverter26/StringConverter26Tutorial.cpp)
-target_include_directories(StringConverter26Tutorial PRIVATE src/Reuse/include  )
-target_link_libraries(StringConverter26Tutorial boost::boost  )
+target_link_libraries(StringConverter26Tutorial PRIVATE StringConverter26)
 target_compile_options(StringConverter26Tutorial PRIVATE -Wall -Wextra)
 add_test(NAME StringConverter26Tutorial COMMAND StringConverter26Tutorial)
 
@@ -177,10 +210,4 @@ add_executable(PropertyInitDemo
     src/Examples/PropertyInitDemo.cpp
 )
 
-target_include_directories(PropertyInitDemo PRIVATE
-    src/Reuse/include    
-)
-
-target_link_libraries(PropertyInitDemo
-    boost::boost  
-)
+target_link_libraries(PropertyInitDemo PRIVATE MetaUtils26 StringConverter26)

@@ -1,10 +1,8 @@
 // Builds an element using every property kind, then exercises it through the
 // GObject API.
-#include <GstUtils26/Plugin.h>
-#include <GstUtils26/PropDesc.h>
-#include <GstUtils26/TransformBase.h>
-#include <MetaUtils26/ExpectedTuple.h>
 
+#include <gst/gst.h>
+#include <vector>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -15,6 +13,13 @@
 #include <print>
 #include <source_location>
 #include <string>
+#include <cstdint>
+#include <utility>
+#include <type_traits>
+#include <meta>
+
+import GstUtils26;
+import MetaUtils26;
 
 using namespace GstUtils26;
 using MetaUtils26::ExpectedTuple;

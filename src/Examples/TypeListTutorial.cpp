@@ -33,8 +33,6 @@
 //   PART 2: application
 //   10. Querying annotated members with Property.h
 
-#include <MetaUtils26/TypeList.h>
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -47,6 +45,11 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <concepts>
+
+#include <boost/mp11.hpp>
+
+import MetaUtils26;
 
 using namespace MetaUtils26;
 using std::same_as;
@@ -353,7 +356,6 @@ static_assert(same_as<NoBiggerThan<Numbers, 4>, TypeList<char, int, float>>);
 // From TypeList.h: everything done to that list below.
 
 // Included here to show that nothing in Part 1 needs it
-#include <MetaUtils26/Property.h>
 
 // ---------------------------------------------------------------------------
 // 10. Querying annotated members

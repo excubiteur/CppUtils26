@@ -1,13 +1,11 @@
-#include <ImageUtils26/Abbreviated.h>
 
 // Light wrappers for host memory, specifying image and buffer properties
-#include <ImageUtils26/BufferAdaptor.h>
 
 // Looks up the IPP function from the buffer types with C++26 reflection
-#include <IppUtils26/Filtering.h>
 
 // IPP only computes distances: the Voronoi diagram is our own code
-#include <IppUtils26/Voronoi.h>
+
+#include <ipp.h>
 
 #include <boost/array.hpp>
 
@@ -17,6 +15,11 @@
 #include <iostream>
 #include <span>
 #include <string>
+#include <cstddef>
+#include <expected>
+
+import ImageUtils26;
+import IppUtils26;
 
 const auto path = std::filesystem::path("../images/");
 const std::filesystem::path InputFile[]{

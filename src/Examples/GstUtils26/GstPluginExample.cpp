@@ -2,12 +2,15 @@
 // to allow gstreamer plugin elements to be written as
 // C++ classes with annotations. WIP
 
-#include <GstUtils26/Plugin.h>
-#include <GstUtils26/PropDesc.h>
-#include <GstUtils26/TransformBase.h>
+#include <meta>
+#include <vector>
+
 #include <glib-object.h>
+#include <gst/gst.h>
 #include <gst/gstenumtypes.h>
 #include <gst/gstpad.h>
+
+import GstUtils26;
 
 using namespace GstUtils26;
 

@@ -9,33 +9,30 @@
 // Also C1, C2, C3 and C4 as enum.
 // Type definitions and image and buffer properties are collected into structs
 // See ImageProperties<...> below
-#include <NvUtils26/Abbreviated.h>
 
 // Light wrapper for host memory to specify
 // image and buffer properties. In this example,
 // all are compile time so no extra members are needed.
 // Host and device buffers are wrapped in classes that have
 // compile time image and buffer info
-#include <NvUtils26/HostImageBuffer.h>
-#include <NvUtils26/HostStridedDataBuffer.h>
 
 // CUDA memory for images
 // Supports custom allocators
 // Dimensions and buffer size are compile runtime
 // Runtime to be added later
-#include <NvUtils26/DeviceImageBuffer.h>
 
 // Checks template parameters are
 // NPP data types: Npp8u, Npp16s, etc
-#include <NvUtils26/DataType.h>
 
 // Defines DistanceTransformPBA which calls the correct version of
 // nppiDistanceTransformPBA_NxNx_CnR_Ctx based on the buffer parameters.
 // The name of the correct function to call is constructed from buffer
 // information and C++ 26 reflection is used to look up the function.
-#include <NvUtils26/Filtering.h>
 
 // Very close to raw C manually allocated buffers
+#include <cuda_runtime.h>
+#include <npp.h>
+
 #include <boost/array.hpp>
 
 // Usd std as far as possible
@@ -45,12 +42,16 @@
 #include <iostream>
 #include <span>
 #include <string>
+#include <cstddef>
+#include <optional>
+#include <expected>
+
+import NvUtils26;
+import MetaUtils26;
 
 // Fills in NppStreamContext from the current device
-#include <NvUtils26/StreamContext.h>
 
 // Collects several std::expected results, returning early on the first failure
-#include <MetaUtils26/ExpectedTuple.h>
 
 const auto path = std::filesystem::path("../images/");
 const std::filesystem::path InputFile[]{

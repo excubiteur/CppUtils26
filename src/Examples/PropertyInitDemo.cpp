@@ -6,9 +6,7 @@
 // StringConverter26 turns each value's text into the property's C++ type.
 // Nothing is registered twice: there is no name table and no per-class parser.
 
-#include <MetaUtils26/Property.h>
 #include <StringConverter26/StringConverter26.h>
-
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -24,6 +22,11 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include <cstddef>
+#include <type_traits>
+#include <ranges>
+
+import MetaUtils26;
 
 namespace sc = StringConverter26;
 using MetaUtils26::Getter;

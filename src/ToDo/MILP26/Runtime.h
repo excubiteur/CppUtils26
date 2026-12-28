@@ -11,11 +11,11 @@
  * See https://unlicense.org/ for the full license text.
  */
 
-#include <MetaUtils26/FixedString.h>
-
 #include <boost/dynamic_bitset/dynamic_bitset.hpp>
 #include <cstddef>
 #include <vector>
+
+import MetaUtils26;
 
 namespace MILP26 {
 

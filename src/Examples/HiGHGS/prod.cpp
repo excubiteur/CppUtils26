@@ -211,10 +211,13 @@ This is a WIP.
 Watch this space
 
 */
-#include <SafeArray26/Abstract.h>
-#include <SafeArray26/HighsColumns.h>
-#include <SafeArray26/Initialize.h>
-#include <SafeArray26/LinearVar.h>
+
+#include <cassert>
+#include <memory>
+#include <typeinfo>
+
+import SafeArray26;
+import SafeArray26.Highs;
 
 namespace Model {
 using namespace SafeArray26;
