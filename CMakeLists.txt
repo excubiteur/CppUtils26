@@ -123,6 +123,7 @@ target_link_libraries(IppUtils26 PUBLIC
     IPP::ippcv IPP::ippcc IPP::ippi IPP::ipps IPP::ippvm IPP::ippcore)
 
 add_partitioned_module_library(GstUtils26)
+target_include_directories(GstUtils26 PUBLIC ${INCLUDE_DIR})
 target_link_libraries(GstUtils26 PUBLIC MetaUtils26 PkgConfig::GSTREAMER)
 
 # Header-only: as a module it crashes GCC 16.2 when a consumer instantiates it.
@@ -162,11 +163,9 @@ add_executable(OptionalTuple src/Examples/OptionalTuple.cpp)
 
 target_link_libraries(OptionalTuple PRIVATE MetaUtils26)
 
-add_library(GstPluginExample MODULE
-    src/Examples/GstUtils26/GstPluginExample.cpp
-)
-
-target_link_libraries(GstPluginExample PRIVATE GstUtils26)
+include(cmake/GstUtils26Plugin.cmake)
+add_gstutils26_plugin(GstPluginExample plugin
+    src/Examples/GstUtils26/GstPluginExample.cpp)
 
 target_compile_definitions(GstPluginExample PRIVATE
     PACKAGE="gst-plugin-example"
@@ -174,11 +173,6 @@ target_compile_definitions(GstPluginExample PRIVATE
     GST_LICENSE="LGPL"
     GST_PACKAGE_NAME="GStreamer Plugin Example"
     GST_PACKAGE_ORIGIN="https://example.com"
-)
-
-set_target_properties(GstPluginExample PROPERTIES
-    PREFIX "lib"
-    OUTPUT_NAME "gstplugin"
 )
 
 install(TARGETS GstPluginExample

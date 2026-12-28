@@ -124,7 +124,13 @@ GParamSpec* paramSpec(const gchar* name, GParamFlags flags) {
     return numeric<T>(g_param_spec_float, name, nick, blurb, desc, flags);
   else if constexpr (std::is_same_v<T, gdouble>)
     return numeric<T>(g_param_spec_double, name, nick, blurb, desc, flags);
-  else if constexpr (std::is_enum_v<T>) {
+  else if constexpr (FlagsEnum<T>) {
+    guint fallback = 0;  // no bits set
+    if constexpr (requires { desc.defaultValue; })
+      fallback = static_cast<guint>(desc.defaultValue);
+    return g_param_spec_flags(name, nick, blurb, flagsType<T>(), fallback,
+                              flags);
+  } else if constexpr (std::is_enum_v<T>) {
     gint fallback = static_cast<gint>(firstEnumerator<T>());
     if constexpr (requires { desc.defaultValue; })
       fallback = static_cast<gint>(desc.defaultValue);

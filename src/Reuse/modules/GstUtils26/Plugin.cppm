@@ -26,28 +26,27 @@ export import MetaUtils26;
 export namespace GstUtils26 {
 
 template <std::size_t N1, std::size_t N2, std::size_t N3, std::size_t N4,
-          std::size_t N5, std::size_t N6, std::size_t N7, std::size_t N8>
+          std::size_t N5, std::size_t N6, std::size_t N7>
 struct PluginDesc {
   gint major_version;
   gint minor_version;
-  MetaUtils26::FixedString<N1> name;
-  MetaUtils26::FixedString<N2> description;
-  MetaUtils26::FixedString<N3> version;
-  MetaUtils26::FixedString<N4> license;
-  MetaUtils26::FixedString<N5> source;
-  MetaUtils26::FixedString<N6> package;
-  MetaUtils26::FixedString<N7> origin;
-  MetaUtils26::FixedString<N8> release_datetime;
+  MetaUtils26::FixedString<N1> description;
+  MetaUtils26::FixedString<N2> version;
+  MetaUtils26::FixedString<N3> license;
+  MetaUtils26::FixedString<N4> source;
+  MetaUtils26::FixedString<N5> package;
+  MetaUtils26::FixedString<N6> origin;
+  MetaUtils26::FixedString<N7> release_datetime;
 };
 
 template <std::size_t N1, std::size_t N2, std::size_t N3, std::size_t N4,
-          std::size_t N5, std::size_t N6, std::size_t N7, std::size_t N8>
+          std::size_t N5, std::size_t N6, std::size_t N7>
 PluginDesc(gint, gint, const char (&)[N1], const char (&)[N2],
            const char (&)[N3], const char (&)[N4], const char (&)[N5],
-           const char (&)[N6], const char (&)[N7], const char (&)[N8])
-    -> PluginDesc<N1, N2, N3, N4, N5, N6, N7, N8>;
+           const char (&)[N6], const char (&)[N7])
+    -> PluginDesc<N1, N2, N3, N4, N5, N6, N7>;
 
-template <PluginDesc desc, typename... Elements>
+template <MetaUtils26::FixedString name, PluginDesc desc, typename... Elements>
 class Plugin {
   static gboolean registerElements(GstPlugin* plugin) {
     return (gst_element_register(plugin, TransformWrapper<Elements>::Name,
@@ -61,7 +60,7 @@ class Plugin {
   }
 
   inline static GstPluginDesc s_desc{
-      desc.major_version, desc.minor_version, desc.name,    desc.description,
+      desc.major_version, desc.minor_version, name,         desc.description,
       registerElements,   desc.version,       desc.license, desc.source,
       desc.package,       desc.origin,
       // NULL, not "", when there is no release date
@@ -73,7 +72,7 @@ class Plugin {
 
   static void registerPlugin() {
     gst_plugin_register_static(desc.major_version, desc.minor_version,
-                               desc.name, desc.description, registerElements,
+                               name, desc.description, registerElements,
                                desc.version, desc.license, desc.source,
                                desc.package, desc.origin);
   }

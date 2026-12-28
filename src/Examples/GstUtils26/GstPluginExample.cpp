@@ -9,10 +9,19 @@
 #include <gst/gstenumtypes.h>
 #include <gst/gstpad.h>
 
+#include <GstUtils26/PluginExport.h>
+
 import std;
 import GstUtils26;
 
 using namespace GstUtils26;
+
+// A GFlags property: any combination of bits. In gst-launch-1.0 write
+// effects=invert+high-contrast
+enum class [[= flagsEnum]] Effects : unsigned {
+  invert = 1 << 0,
+  high_contrast = 1 << 1,
+};
 
 class ExampleTransformElement
     : public TransformBase<ExampleTransformElement, "plugin_template",
@@ -24,21 +33,33 @@ class ExampleTransformElement
   [[= GetterSetter<"something", NumericPropDesc{"SomeNick", "SomeBlurb", 0, 100,
                                                 0}>]] int m_something;
 
+  [[= GetterSetter<"effects", PropDesc{"Effects", "Operations applied to bytes",
+                                       Effects{}}>]] Effects m_effects;
+
  public:
   // Override by duck typing
-  GstFlowReturn transform_ip(GstBuffer* buffer) { return {}; }
+  GstFlowReturn transform_ip(GstBuffer* buffer) {
+    const Effects effects = m_effects;  // one value for the whole frame
+    if (effects == Effects{}) return GST_FLOW_OK;
+
+    GstMapInfo map;
+    if (!gst_buffer_map(buffer, &map, GST_MAP_READWRITE)) return GST_FLOW_ERROR;
+
+    for (guint8& byte : std::span(map.data, map.size)) {
+      if (hasFlag(effects, Effects::invert))
+        byte = static_cast<guint8>(255 - byte);
+      if (hasFlag(effects, Effects::high_contrast))
+        byte = byte < 128 ? 0 : 255;
+    }
+
+    gst_buffer_unmap(buffer, &map);
+    return GST_FLOW_OK;
+  }
 };
 
-using PluginType =
-    Plugin<{GST_VERSION_MAJOR, GST_VERSION_MINOR, "plugin", "plugin_template",
-            PACKAGE_VERSION, GST_LICENSE, "https://example.com",
-            GST_PACKAGE_NAME, GST_PACKAGE_ORIGIN, ""},
-           ExampleTransformElement>;
+constexpr PluginDesc pluginInfo{
+    GST_VERSION_MAJOR, GST_VERSION_MINOR,   "plugin_template",
+    PACKAGE_VERSION,   GST_LICENSE,         "https://example.com",
+    GST_PACKAGE_NAME,  GST_PACKAGE_ORIGIN, ""};
 
-extern "C" {
-void gst_plugin_plugin_register(void) { PluginType::registerPlugin(); }
-
-const GstPluginDesc* gst_plugin_plugin_get_desc(void) {
-  return PluginType::getDesc();
-}
-}
+GSTUTILS26_PLUGIN_EXPORT(pluginInfo, ExampleTransformElement)

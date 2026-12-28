@@ -14,6 +14,8 @@ namespace {
 
 enum class Mode { off, fast, high_quality };
 
+enum class [[= flagsEnum]] Channels : unsigned { red = 1, green = 2, blue = 4 };
+
 std::atomic<int> destroyed = 0, buffers = 0;
 
 class Probe : public TransformBase<Probe, "probe",
@@ -33,6 +35,9 @@ class Probe : public TransformBase<Probe, "probe",
   [[= GetterSetter<"label", PropDesc{"Label", "l", "hello"}>]] std::string
       label_;
   [[= GetterSetter<"mode", PropDesc{"Mode", "m", Mode::fast}>]] Mode mode_;
+  [[= GetterSetter<"channels", PropDesc{"Channels", "c",
+                                        Channels::red | Channels::blue}>]]
+  Channels channels_;
   [[= GetterSetter<"bare">]] unsigned bare_;
   [[= Getter<"frames">]] std::uint64_t frames_;
   int scale_;
@@ -264,6 +269,7 @@ Result<> testProperties() {
           .Append(has<float>(e, "gain", 1.f))
           .Append(has<std::string>(e, "label", "hello"))
           .Append(has<Mode>(e, "mode", Mode::fast))
+          .Append(has<Channels>(e, "channels", Channels::red | Channels::blue))
           .Append(has<unsigned>(e, "bare", 0))
           .Append(has<int>(e, "scale", 2))
           .Append(put(e, "level", 50))
@@ -272,6 +278,12 @@ Result<> testProperties() {
           .Append(put(e, "small", std::uint8_t{9}))
           .Append(put(e, "gain", 1.5f))
           .Append(put(e, "label", "bye"))
+          .Append(put(e, "channels", Channels::green))
+          .Append(has<Channels>(e, "channels", Channels::green))
+          .Append([e] -> Result<> {
+            gst_util_set_object_arg(G_OBJECT(e), "channels", "red+green");
+            return {};
+          })
           .Append(put(e, "bare", 12u))
           .Append(put(e, "scale", 5))
           .Append(put(e, "secret", "s3"))
@@ -286,6 +298,7 @@ Result<> testProperties() {
           .Append(has<float>(e, "gain", 1.5f))
           .Append(has<std::string>(e, "label", "bye"))
           .Append(has<Mode>(e, "mode", Mode::high_quality))
+          .Append(has<Channels>(e, "channels", Channels::red | Channels::green))
           .Append(has<unsigned>(e, "bare", 12))
           .Append(has<int>(e, "scale", 5))
           .Append(has<std::string>(e, "echo", "s3"));

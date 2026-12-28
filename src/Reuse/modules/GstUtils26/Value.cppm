@@ -48,6 +48,8 @@ T getValue(const GValue* v) {
     return g_value_get_float(v);
   else if constexpr (std::is_same_v<T, gdouble>)
     return g_value_get_double(v);
+  else if constexpr (FlagsEnum<T>)
+    return static_cast<T>(g_value_get_flags(v));
   else if constexpr (std::is_enum_v<T>)
     return static_cast<T>(g_value_get_enum(v));
   else if constexpr (std::is_same_v<T, std::string>) {
@@ -76,7 +78,10 @@ class GAny {
   template <typename E>
     requires std::is_enum_v<E>
   GAny& operator=(E v) {
-    g_value_set_enum(ptr_, static_cast<gint>(v));
+    if constexpr (FlagsEnum<E>)
+      g_value_set_flags(ptr_, static_cast<guint>(v));
+    else
+      g_value_set_enum(ptr_, static_cast<gint>(v));
     return *this;
   }
 
