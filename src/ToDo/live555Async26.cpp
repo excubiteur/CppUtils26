@@ -1,635 +1,464 @@
-/**********
-This library is free software; you can redistribute it and/or modify it under
-the terms of the GNU Lesser General Public License as published by the
-Free Software Foundation; either version 3 of the License, or (at your
-option) any later version. (See <http://www.gnu.org/copyleft/lesser.html>.)
+// Single I/O thread (live555 + coroutines) demuxes many RTSP streams;
+// a thread pool decodes. H.264 video only, RTP over TCP.
+// Usage: ./rtsp_decode rtsp://user:pass@host/path [more URLs...]
 
-This library is distributed in the hope that it will be useful, but WITHOUT
-ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
-FOR A PARTICULAR PURPOSE.  See the GNU Lesser General Public License for
-more details.
+#include <BasicUsageEnvironment.hh>
+#include <boost/asio.hpp>
+#include <liveMedia.hh>
 
-You should have received a copy of the GNU Lesser General Public License
-along with this library; if not, write to the Free Software Foundation, Inc.,
-51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
-**********/
-// Copyright (c) 1996-2026, Live Networks, Inc.  All rights reserved
-// A demo application, showing how to create and run a RTSP client (that can
-// potentially receive multiple streams concurrently).
-//
-// NOTE: This code - although it builds a running application - is intended only
-// to illustrate how to develop your own RTSP client application.  For a
-// full-featured RTSP client application - with much more functionality, and
-// many options - see "openRTSP": http://www.live555.com/openRTSP/
-
-#include "BasicUsageEnvironment.hh"
-#include "liveMedia.hh"
-
-// Forward function definitions:
-
-// RTSP 'response handlers':
-void continueAfterDESCRIBE(RTSPClient* rtspClient, int resultCode,
-                           char* resultString, size_t cmdId,
-                           Boolean suppressMessage);
-void continueAfterSETUP(RTSPClient* rtspClient, int resultCode,
-                        char* resultString, size_t cmdId,
-                        Boolean suppressMessage);
-void continueAfterPLAY(RTSPClient* rtspClient, int resultCode,
-                       char* resultString, size_t cmdId,
-                       Boolean suppressMessage);
-
-// Other event handler functions:
-void subsessionAfterPlaying(
-    void* clientData);  // called when a stream's subsession (e.g., audio or
-                        // video substream) ends
-void subsessionByeHandler(void* clientData, char const* reason);
-// called when a RTCP "BYE" is received for a subsession
-void streamTimerHandler(void* clientData);
-// called at the end of a stream's expected duration (if the stream has not
-// already signaled its end using a RTCP "BYE")
-
-// The main streaming routine (for each "rtsp://" URL):
-void openURL(UsageEnvironment& env, char const* progName, char const* rtspURL);
-
-// Used to iterate through each stream's 'subsessions', setting up each one:
-void setupNextSubsession(RTSPClient* rtspClient);
-
-// Used to shut down and close a stream (including its "RTSPClient" object):
-void shutdownStream(RTSPClient* rtspClient, int exitCode = 1);
-
-// A function that outputs a string that identifies each stream (for debugging
-// output).  Modify this if you wish:
-UsageEnvironment& operator<<(UsageEnvironment& env,
-                             const RTSPClient& rtspClient) {
-  return env << "[URL:\"" << rtspClient.url() << "\"]: ";
+extern "C" {
+#include <libavcodec/avcodec.h>
 }
 
-// A function that outputs a string that identifies each subsession (for
-// debugging output).  Modify this if you wish:
-UsageEnvironment& operator<<(UsageEnvironment& env,
-                             const MediaSubsession& subsession) {
-  return env << subsession.mediumName() << "/" << subsession.codecName();
+import std; // keep after all #includes
+
+namespace asio = boost::asio;
+
+constexpr int kMaxPending = 100;  // queued access units per stream
+constexpr unsigned kNalBuffer = 2 * 1024 * 1024;  // largest NAL unit accepted
+constexpr int64_t kTimeoutUs = 10'000'000;        // command and stall timeout
+constexpr int64_t kKeepAliveUs = 30'000'000;
+constexpr uint8_t kStartCode[] = {0, 0, 0, 1};
+
+static std::atomic<bool> g_stop{false};  // set on a pool thread
+static EventLoopWatchVariable g_quit;    // needs a recent live555
+static int g_active = 0;                 // running coroutines
+
+// How to wake whatever a stream's coroutine is waiting on. I/O thread only.
+struct Cancel {
+  bool requested = false;
+  void (*abort)(void*) = nullptr;
+  void* arg = nullptr;
+  void fire() {
+    if (auto f = std::exchange(abort, nullptr)) f(arg);
+  }
+};
+
+// ---------------------------------------------------------------- decoding
+
+struct Stream {
+  Stream(int id, asio::thread_pool& pool)
+      : id(id), strand(asio::make_strand(pool)) {}
+  ~Stream() { avcodec_free_context(&dec); }
+
+  const int id;
+  asio::strand<asio::thread_pool::executor_type> strand;
+  AVCodecContext* dec = nullptr;  // used on the strand once opened
+  std::atomic<int> pending{0};
+  unsigned long frames = 0;  // strand only
+
+  // I/O thread only
+  Cancel cancel;
+  std::vector<uint8_t> params;  // SPS/PPS from the SDP (Annex B)
+  std::vector<uint8_t> au;      // access unit being assembled (Annex B)
+  int64_t au_pts = 0;
+  bool au_has_slice = false;
+  bool au_has_idr = false;
+  bool need_idr = true;
+
+  bool open() {
+    const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+    if (!codec || !(dec = avcodec_alloc_context3(codec))) return false;
+    dec->thread_count = 1;  // parallelism comes from the pool
+    dec->pkt_timebase = {1, 1'000'000};
+    return avcodec_open2(dec, codec, nullptr) == 0;
+  }
+
+  void resetAu() {
+    au.clear();
+    au_has_slice = au_has_idr = false;
+  }
+
+  // Hand the assembled access unit to the pool.
+  void flush() {
+    if (!au_has_slice) return;  // keep SPS/PPS/SEI for the next slice
+    if (pending >= kMaxPending) need_idr = true;  // decoder is behind
+    if (need_idr && (!au_has_idr || pending >= kMaxPending)) {
+      resetAu();
+      return;
+    }
+    need_idr = false;
+    // In-band parameter sets come later in the buffer and take precedence.
+    if (au_has_idr) au.insert(au.begin(), params.begin(), params.end());
+
+    AVPacket* p = av_packet_alloc();
+    if (!p || av_new_packet(p, static_cast<int>(au.size())) < 0) {
+      av_packet_free(&p);
+      need_idr = true;
+      resetAu();
+      return;
+    }
+    std::memcpy(p->data, au.data(), au.size());
+    p->pts = au_pts;
+    resetAu();
+
+    ++pending;
+    asio::post(strand, [this, p] { decode(p); });
+  }
+
+  void addNal(const uint8_t* nal, unsigned size, int64_t pts, bool marker) {
+    if (size == 0) return;
+    if (au_has_slice && pts != au_pts) flush();
+    au_pts = pts;
+    int type = nal[0] & 0x1f;
+    au.insert(au.end(), kStartCode, kStartCode + 4);
+    au.insert(au.end(), nal, nal + size);
+    if (type >= 1 && type <= 5) au_has_slice = true;
+    if (type == 5) au_has_idr = true;
+    if (marker) flush();
+  }
+
+  void decode(AVPacket* p) {
+    if (avcodec_send_packet(dec, p) == 0) {
+      AVFrame* f = av_frame_alloc();
+      while (f && avcodec_receive_frame(dec, f) == 0) {
+        // Your frame processing goes here.
+        if (++frames % 100 == 0)
+          std::println("[{}] {} frames, {}x{}", id, frames, f->width,
+                       f->height);
+        av_frame_unref(f);
+      }
+      av_frame_free(&f);
+    }
+    av_packet_free(&p);
+    --pending;
+  }
+};
+
+// ---------------------------------------------------------------- coroutines
+
+struct Task {
+  struct promise_type {
+    Task get_return_object() { return {}; }
+    std::suspend_never initial_suspend() { return {}; }
+    std::suspend_never final_suspend() noexcept { return {}; }
+    void return_void() {}
+    void unhandled_exception() { std::terminate(); }
+  };
+};
+
+struct Reply {
+  int code = -1;
+  std::string body;
+};
+
+class Client : public RTSPClient {
+ public:
+  Client(UsageEnvironment& env, const char* url)
+      : RTSPClient(env, url, 0, "rtsp_decode", 0, -1) {}
+
+  std::coroutine_handle<> waiter;
+  Reply reply;
+  bool ready = false;
+
+  void complete(int code, std::string body) {
+    reply = {code, std::move(body)};
+    ready = true;
+    if (auto h = std::exchange(waiter, {})) h.resume();
+  }
+
+  static void done(RTSPClient* rc, int code, char* result,
+                   std::size_t /*cmdId*/, Boolean /*unnamed flag*/) {
+    std::string body = result ? result : "";
+    delete[] result;
+    static_cast<Client*>(rc)->complete(code, std::move(body));
+  }
+};
+
+// Await the response to one RTSP command.
+template <class Send>
+struct Command {
+  Client& c;
+  Cancel& cancel;
+  Send send;
+  TaskToken timer = nullptr;
+
+  bool await_ready() {
+    c.reply = {};
+    return cancel.requested;
+  }
+  bool await_suspend(std::coroutine_handle<> h) {
+    c.ready = false;
+    send();
+    if (c.ready) return false;  // completed synchronously
+    c.waiter = h;
+    cancel.abort = abort;
+    cancel.arg = this;
+    timer =
+        c.envir().taskScheduler().scheduleDelayedTask(kTimeoutUs, abort, this);
+    return true;
+  }
+  Reply await_resume() {
+    cancel.abort = nullptr;
+    c.envir().taskScheduler().unscheduleDelayedTask(timer);
+    return std::move(c.reply);
+  }
+  static void abort(void* p) {
+    static_cast<Command*>(p)->c.complete(-1, "cancelled or timed out");
+  }
+};
+
+template <class Send>
+Command<Send> command(Client& c, Cancel& cancel, Send send) {
+  return {c, cancel, std::move(send)};
 }
 
-void usage(UsageEnvironment& env, char const* progName) {
-  env << "Usage: " << progName << " <rtsp-url-1> ... <rtsp-url-N>\n";
-  env << "\t(where each <rtsp-url-i> is a \"rtsp://\" URL)\n";
+struct Frame {
+  bool ok = false;
+  unsigned size = 0;
+  bool truncated = false;
+  int64_t pts = 0;
+};
+
+// Await one NAL unit. ok is false on closure, stall or cancellation.
+struct NextFrame {
+  TaskScheduler& sched;
+  Cancel& cancel;
+  FramedSource& src;
+  std::vector<uint8_t>& buf;
+
+  Frame frame{};
+  std::coroutine_handle<> waiter{};
+  TaskToken timer = nullptr;
+  bool starting = false;
+  bool finished = false;
+
+  bool await_ready() { return cancel.requested; }
+  bool await_suspend(std::coroutine_handle<> h) {
+    waiter = h;
+    starting = true;
+    src.getNextFrame(buf.data(), static_cast<unsigned>(buf.size()), after, this,
+                     closed, this);
+    starting = false;
+    if (finished) return false;  // delivered synchronously
+    cancel.abort = abort;
+    cancel.arg = this;
+    timer = sched.scheduleDelayedTask(kTimeoutUs, abort, this);
+    return true;
+  }
+  Frame await_resume() { return frame; }
+
+  void finish() {
+    finished = true;
+    cancel.abort = nullptr;
+    sched.unscheduleDelayedTask(timer);
+    if (!starting) waiter.resume();  // do not touch *this afterwards
+  }
+  static void after(void* p, unsigned size, unsigned truncated,
+                    struct timeval tv, unsigned) {
+    auto* self = static_cast<NextFrame*>(p);
+    self->frame = {true, size, truncated != 0,
+                   int64_t(tv.tv_sec) * 1'000'000 + tv.tv_usec};
+    self->finish();
+  }
+  static void closed(void* p) { static_cast<NextFrame*>(p)->finish(); }
+  static void abort(void* p) {
+    auto* self = static_cast<NextFrame*>(p);
+    self->src.stopGettingFrames();
+    self->finish();
+  }
+};
+
+struct Sleep {
+  TaskScheduler& sched;
+  Cancel& cancel;
+  int64_t us;
+  std::coroutine_handle<> waiter{};
+  TaskToken timer = nullptr;
+
+  bool await_ready() { return cancel.requested; }
+  void await_suspend(std::coroutine_handle<> h) {
+    waiter = h;
+    cancel.abort = wake;
+    cancel.arg = this;
+    timer = sched.scheduleDelayedTask(us, wake, this);
+  }
+  void await_resume() {}
+  static void wake(void* p) {
+    auto* self = static_cast<Sleep*>(p);
+    self->cancel.abort = nullptr;
+    self->sched.unscheduleDelayedTask(self->timer);
+    self->waiter.resume();
+  }
+};
+
+// ---------------------------------------------------------------- session
+
+// Owns the live555 objects of one connection attempt.
+struct Session {
+  Client* client = nullptr;
+  MediaSession* media = nullptr;
+  MediaSubsession* sub = nullptr;
+  TaskToken keepalive = nullptr;
+  bool set_up = false;
+
+  ~Session() {
+    client->envir().taskScheduler().unscheduleDelayedTask(keepalive);
+    if (sub && sub->rtcpInstance())
+      sub->rtcpInstance()->setByeHandler(nullptr, nullptr);
+    if (set_up) client->sendTeardownCommand(*media, nullptr);
+    Medium::close(media);
+    Medium::close(client);
+  }
+
+  static void ping(void* p) {
+    auto* s = static_cast<Session*>(p);
+    s->client->sendGetParameterCommand(*s->media, nullptr, "");
+    s->keepalive = s->client->envir().taskScheduler().scheduleDelayedTask(
+        kKeepAliveUs, ping, s);
+  }
+};
+
+static void onBye(void* p) { static_cast<Cancel*>(p)->fire(); }
+
+static std::vector<uint8_t> parameterSets(MediaSubsession& sub) {
+  std::vector<uint8_t> out;
+  unsigned count = 0;
+  SPropRecord* records =
+      parseSPropParameterSets(sub.fmtp_spropparametersets(), count);
+  for (unsigned i = 0; i < count; ++i) {
+    out.insert(out.end(), kStartCode, kStartCode + 4);
+    out.insert(out.end(), records[i].sPropBytes,
+               records[i].sPropBytes + records[i].sPropLength);
+  }
+  delete[] records;
+  return out;
 }
 
-EventLoopWatchVariable eventLoopWatchVariable(0);
+static MediaSubsession* findH264(MediaSession& media) {
+  MediaSubsessionIterator it(media);
+  while (MediaSubsession* sub = it.next()) {
+    if (std::strcmp(sub->mediumName(), "video") == 0 &&
+        std::strcmp(sub->codecName(), "H264") == 0)
+      return sub;
+  }
+  return nullptr;
+}
+
+// One coroutine per stream: connect, receive, and reconnect with backoff.
+static Task run(UsageEnvironment& env, std::string url, Stream& s) {
+  ++g_active;
+  TaskScheduler& sched = env.taskScheduler();
+  Cancel& cancel = s.cancel;
+  std::vector<uint8_t> buf(kNalBuffer);
+  int64_t backoff = 1'000'000;
+
+  auto report = [&](const char* what) {
+    if (!cancel.requested)
+      std::println(std::cerr, "[{}] {}: {}", s.id, what, env.getResultMsg());
+  };
+
+  while (!cancel.requested) {
+    {
+      Session ses;
+      ses.client = new Client(env, url.c_str());
+      Client& c = *ses.client;
+      s.resetAu();
+      s.need_idr = true;
+
+      Reply r = co_await command(c, cancel,
+                                 [&] { c.sendDescribeCommand(Client::done); });
+      if (r.code == 0) ses.media = MediaSession::createNew(env, r.body.c_str());
+      if (ses.media) ses.sub = findH264(*ses.media);
+
+      if (!ses.sub || !ses.sub->initiate()) {
+        report("DESCRIBE failed or no usable H.264 track");
+      } else {
+        s.params = parameterSets(*ses.sub);
+        r = co_await command(c, cancel, [&] {
+          c.sendSetupCommand(*ses.sub, Client::done, False, True);
+        });
+        ses.set_up = r.code == 0;
+        if (ses.set_up)
+          r = co_await command(
+              c, cancel, [&] { c.sendPlayCommand(*ses.media, Client::done); });
+
+        if (r.code != 0) {
+          report("SETUP or PLAY failed");
+        } else {
+          if (ses.sub->rtcpInstance())
+            ses.sub->rtcpInstance()->setByeHandler(onBye, &cancel);
+          ses.keepalive =
+              sched.scheduleDelayedTask(kKeepAliveUs, Session::ping, &ses);
+
+          for (;;) {
+            Frame f =
+                co_await NextFrame{sched, cancel, *ses.sub->readSource(), buf};
+            if (!f.ok) break;
+            backoff = 1'000'000;
+            if (f.truncated) {
+              s.resetAu();
+              s.need_idr = true;
+              continue;
+            }
+            RTPSource* rtp = ses.sub->rtpSource();
+            s.addNal(buf.data(), f.size, f.pts,
+                     rtp && rtp->curPacketMarkerBit());
+          }
+          report("stream ended or stalled");
+        }
+      }
+    }  // Session closes here
+
+    co_await Sleep{sched, cancel, backoff};
+    backoff = std::min<int64_t>(backoff * 2, 30'000'000);
+  }
+
+  if (--g_active == 0) g_quit = 1;
+}
+
+// ---------------------------------------------------------------- main
+
+using Streams = std::vector<std::unique_ptr<Stream>>;
+
+struct Watcher {
+  TaskScheduler& sched;
+  Streams& streams;
+
+  // Turns a signal into cancellation on the I/O thread.
+  static void tick(void* p) {
+    auto* w = static_cast<Watcher*>(p);
+    if (g_stop) {
+      for (auto& s : w->streams) {
+        s->cancel.requested = true;
+        s->cancel.fire();
+      }
+      return;
+    }
+    w->sched.scheduleDelayedTask(100'000, tick, w);
+  }
+};
 
 int main(int argc, char** argv) {
-  // Begin by setting up our usage environment:
+  if (argc < 2) {
+    std::println(std::cerr, "usage: {} rtsp://... [rtsp://...]", argv[0]);
+    return 1;
+  }
+  asio::thread_pool pool(std::max(1u, std::thread::hardware_concurrency()));
+  asio::signal_set signals(pool, SIGINT, SIGTERM);
+  signals.async_wait([](const boost::system::error_code& ec, int) {
+    if (!ec) g_stop = true;
+  });
   TaskScheduler* scheduler = BasicTaskScheduler::createNew();
   UsageEnvironment* env = BasicUsageEnvironment::createNew(*scheduler);
 
-  // We need at least one "rtsp://" URL argument:
-  // if (argc < 2) {
-  //  usage(*env, argv[0]);
-  //  return 1;
-  //}
-
-  // There are argc-1 URLs: argv[1] through argv[argc-1].  Open and start
-  // streaming each one:
-  // for (int i = 1; i <= argc - 1; ++i) {
-  //  openURL(*env, argv[0], argv[i]);
-  //}
-
-  openURL(*env, argv[0], "rtsp://192.168.181.15:8554/test");
-
-  // All subsequent activity takes place within the event loop:
-  env->taskScheduler().doEventLoop(&eventLoopWatchVariable);
-  // This function call does not return, unless, at some point in time,
-  // "eventLoopWatchVariable" gets set to something non-zero.
-
-  return 0;
-
-  // If you choose to continue the application past this point (i.e., if you
-  // comment out the "return 0;" statement above), and if you don't intend to do
-  // anything more with the "TaskScheduler" and "UsageEnvironment" objects, then
-  // you can also reclaim the (small) memory used by these objects by
-  // uncommenting the following code:
-  /*
-    env->reclaim(); env = NULL;
-    delete scheduler; scheduler = NULL;
-  */
-}
-
-// Define a class to hold per-stream state that we maintain throughout each
-// stream's lifetime:
-
-class StreamClientState {
- public:
-  StreamClientState();
-  virtual ~StreamClientState();
-
- public:
-  MediaSubsessionIterator* iter;
-  MediaSession* session;
-  MediaSubsession* subsession;
-  TaskToken streamTimerTask;
-  double duration;
-};
-
-// If you're streaming just a single stream (i.e., just from a single URL,
-// once), then you can define and use just a single "StreamClientState"
-// structure, as a global variable in your application.  However, because - in
-// this demo application - we're showing how to play multiple streams,
-// concurrently, we can't do that.  Instead, we have to have a separate
-// "StreamClientState" structure for each "RTSPClient".  To do this, we subclass
-// "RTSPClient", and add a "StreamClientState" field to the subclass:
-
-class ourRTSPClient : public RTSPClient {
- public:
-  static ourRTSPClient* createNew(UsageEnvironment& env, char const* rtspURL,
-                                  int verbosityLevel = 0,
-                                  char const* applicationName = NULL,
-                                  portNumBits tunnelOverHTTPPortNum = 0);
-
- protected:
-  ourRTSPClient(UsageEnvironment& env, char const* rtspURL, int verbosityLevel,
-                char const* applicationName, portNumBits tunnelOverHTTPPortNum);
-  // called only by createNew();
-  virtual ~ourRTSPClient();
-
- public:
-  StreamClientState scs;
-};
-
-// Define a data sink (a subclass of "MediaSink") to receive the data for each
-// subsession (i.e., each audio or video 'substream'). In practice, this might
-// be a class (or a chain of classes) that decodes and then renders the incoming
-// audio or video. Or it might be a "FileSink", for outputting the received data
-// into a file (as is done by the "openRTSP" application). In this example code,
-// however, we define a simple 'dummy' sink that receives incoming data, but
-// does nothing with it.
-
-class DummySink : public MediaSink {
- public:
-  static DummySink* createNew(
-      UsageEnvironment& env,
-      MediaSubsession&
-          subsession,  // identifies the kind of data that's being received
-      char const* streamId = NULL);  // identifies the stream itself (optional)
-
- private:
-  DummySink(UsageEnvironment& env, MediaSubsession& subsession,
-            char const* streamId);
-  // called only by "createNew()"
-  virtual ~DummySink();
-
-  static void afterGettingFrame(void* clientData, unsigned frameSize,
-                                unsigned numTruncatedBytes,
-                                struct timeval presentationTime,
-                                unsigned durationInMicroseconds);
-  void afterGettingFrame(unsigned frameSize, unsigned numTruncatedBytes,
-                         struct timeval presentationTime,
-                         unsigned durationInMicroseconds);
-
- private:
-  // redefined virtual functions:
-  virtual Boolean continuePlaying();
-
- private:
-  u_int8_t* fReceiveBuffer;
-  MediaSubsession& fSubsession;
-  char* fStreamId;
-};
-
-#define RTSP_CLIENT_VERBOSITY_LEVEL \
-  1  // by default, print verbose output from each "RTSPClient"
-
-static unsigned rtspClientCount =
-    0;  // Counts how many streams (i.e., "RTSPClient"s) are currently in use.
-
-void openURL(UsageEnvironment& env, char const* progName, char const* rtspURL) {
-  // Begin by creating a "RTSPClient" object.  Note that there is a separate
-  // "RTSPClient" object for each stream that we wish to receive (even if more
-  // than stream uses the same "rtsp://" URL).
-  RTSPClient* rtspClient = ourRTSPClient::createNew(
-      env, rtspURL, RTSP_CLIENT_VERBOSITY_LEVEL, progName);
-  if (rtspClient == NULL) {
-    env << "Failed to create a RTSP client for URL \"" << rtspURL
-        << "\": " << env.getResultMsg() << "\n";
-    return;
-  }
-
-  ++rtspClientCount;
-
-  // Next, send a RTSP "DESCRIBE" command, to get a SDP description for the
-  // stream. Note that this command - like all RTSP commands - is sent
-  // asynchronously; we do not block, waiting for a response. Instead, the
-  // following function call returns immediately, and we handle the RTSP
-  // response later, from within the event loop:
-  rtspClient->sendDescribeCommand(continueAfterDESCRIBE);
-}
-
-// Implementation of the RTSP 'response handlers':
-
-void continueAfterDESCRIBE(RTSPClient* rtspClient, int resultCode,
-                           char* resultString, size_t cmdId,
-                           Boolean suppressMessage) {
-  do {
-    UsageEnvironment& env = rtspClient->envir();                 // alias
-    StreamClientState& scs = ((ourRTSPClient*)rtspClient)->scs;  // alias
-
-    if (resultCode != 0) {
-      env << *rtspClient << "Failed to get a SDP description: " << resultString
-          << "\n";
-      delete[] resultString;
-      break;
-    }
-
-    char* const sdpDescription = resultString;
-    env << *rtspClient << "Got a SDP description:\n" << sdpDescription << "\n";
-
-    // Create a media session object from this SDP description:
-    scs.session = MediaSession::createNew(env, sdpDescription);
-    delete[] sdpDescription;  // because we don't need it anymore
-    if (scs.session == NULL) {
-      env << *rtspClient
-          << "Failed to create a MediaSession object from the SDP description: "
-          << env.getResultMsg() << "\n";
-      break;
-    } else if (!scs.session->hasSubsessions()) {
-      env << *rtspClient
-          << "This session has no media subsessions (i.e., no \"m=\" lines)\n";
-      break;
-    }
-
-    // Then, create and set up our data source objects for the session.  We do
-    // this by iterating over the session's 'subsessions', calling
-    // "MediaSubsession::initiate()", and then sending a RTSP "SETUP" command,
-    // on each one. (Each 'subsession' will have its own data source.)
-    scs.iter = new MediaSubsessionIterator(*scs.session);
-    setupNextSubsession(rtspClient);
-    return;
-  } while (0);
-
-  // An unrecoverable error occurred with this stream.
-  shutdownStream(rtspClient);
-}
-
-// By default, we request that the server stream its data using RTP/UDP.
-// If, instead, you want to request that the server stream via RTP-over-TCP,
-// change the following to True:
-#define REQUEST_STREAMING_OVER_TCP False
-
-void setupNextSubsession(RTSPClient* rtspClient) {
-  UsageEnvironment& env = rtspClient->envir();                 // alias
-  StreamClientState& scs = ((ourRTSPClient*)rtspClient)->scs;  // alias
-
-  scs.subsession = scs.iter->next();
-  if (scs.subsession != NULL) {
-    if (!scs.subsession->initiate()) {
-      env << *rtspClient << "Failed to initiate the \"" << *scs.subsession
-          << "\" subsession: " << env.getResultMsg() << "\n";
-      setupNextSubsession(
-          rtspClient);  // give up on this subsession; go to the next one
-    } else {
-      env << *rtspClient << "Initiated the \"" << *scs.subsession
-          << "\" subsession (";
-      if (scs.subsession->rtcpIsMuxed()) {
-        env << "client port " << scs.subsession->clientPortNum();
-      } else {
-        env << "client ports " << scs.subsession->clientPortNum() << "-"
-            << scs.subsession->clientPortNum() + 1;
-      }
-      env << ")\n";
-
-      // Continue setting up this subsession, by sending a RTSP "SETUP" command:
-      rtspClient->sendSetupCommand(*scs.subsession, continueAfterSETUP, False,
-                                   REQUEST_STREAMING_OVER_TCP);
-    }
-    return;
-  }
-
-  // We've finished setting up all of the subsessions.  Now, send a RTSP "PLAY"
-  // command to start the streaming:
-  if (scs.session->absStartTime() != NULL) {
-    // Special case: The stream is indexed by 'absolute' time, so send an
-    // appropriate "PLAY" command:
-    rtspClient->sendPlayCommand(*scs.session, continueAfterPLAY,
-                                scs.session->absStartTime(),
-                                scs.session->absEndTime());
-  } else {
-    scs.duration = scs.session->playEndTime() - scs.session->playStartTime();
-    rtspClient->sendPlayCommand(*scs.session, continueAfterPLAY);
-  }
-}
-
-void continueAfterSETUP(RTSPClient* rtspClient, int resultCode,
-                        char* resultString, size_t cmdId,
-                        Boolean suppressMessage) {
-  do {
-    UsageEnvironment& env = rtspClient->envir();                 // alias
-    StreamClientState& scs = ((ourRTSPClient*)rtspClient)->scs;  // alias
-
-    if (resultCode != 0) {
-      env << *rtspClient << "Failed to set up the \"" << *scs.subsession
-          << "\" subsession: " << resultString << "\n";
-      break;
-    }
-
-    env << *rtspClient << "Set up the \"" << *scs.subsession
-        << "\" subsession (";
-    if (scs.subsession->rtcpIsMuxed()) {
-      env << "client port " << scs.subsession->clientPortNum();
-    } else {
-      env << "client ports " << scs.subsession->clientPortNum() << "-"
-          << scs.subsession->clientPortNum() + 1;
-    }
-    env << ")\n";
-
-    // Having successfully setup the subsession, create a data sink for it, and
-    // call "startPlaying()" on it. (This will prepare the data sink to receive
-    // data; the actual flow of data from the client won't start happening until
-    // later, after we've sent a RTSP "PLAY" command.)
-
-    scs.subsession->sink =
-        DummySink::createNew(env, *scs.subsession, rtspClient->url());
-    // perhaps use your own custom "MediaSink" subclass instead
-    if (scs.subsession->sink == NULL) {
-      env << *rtspClient << "Failed to create a data sink for the \""
-          << *scs.subsession << "\" subsession: " << env.getResultMsg() << "\n";
-      break;
-    }
-
-    env << *rtspClient << "Created a data sink for the \"" << *scs.subsession
-        << "\" subsession\n";
-    scs.subsession->miscPtr =
-        rtspClient;  // a hack to let subsession handler functions get the
-                     // "RTSPClient" from the subsession
-    scs.subsession->sink->startPlaying(*(scs.subsession->readSource()),
-                                       subsessionAfterPlaying, scs.subsession);
-    // Also set a handler to be called if a RTCP "BYE" arrives for this
-    // subsession:
-    if (scs.subsession->rtcpInstance() != NULL) {
-      scs.subsession->rtcpInstance()->setByeWithReasonHandler(
-          subsessionByeHandler, scs.subsession);
-    }
-  } while (0);
-  delete[] resultString;
-
-  // Set up the next subsession, if any:
-  setupNextSubsession(rtspClient);
-}
-
-void continueAfterPLAY(RTSPClient* rtspClient, int resultCode,
-                       char* resultString, size_t cmdId,
-                       Boolean suppressMessage) {
-  Boolean success = False;
-
-  do {
-    UsageEnvironment& env = rtspClient->envir();                 // alias
-    StreamClientState& scs = ((ourRTSPClient*)rtspClient)->scs;  // alias
-
-    if (resultCode != 0) {
-      env << *rtspClient << "Failed to start playing session: " << resultString
-          << "\n";
-      break;
-    }
-
-    // Set a timer to be handled at the end of the stream's expected duration
-    // (if the stream does not already signal its end using a RTCP "BYE").  This
-    // is optional.  If, instead, you want to keep the stream active - e.g., so
-    // you can later 'seek' back within it and do another RTSP "PLAY" - then you
-    // can omit this code. (Alternatively, if you don't want to receive the
-    // entire stream, you could set this timer for some shorter value.)
-    if (scs.duration > 0) {
-      unsigned const delaySlop =
-          2;  // number of seconds extra to delay, after the stream's expected
-              // duration.  (This is optional.)
-      scs.duration += delaySlop;
-      unsigned uSecsToDelay = (unsigned)(scs.duration * 1000000);
-      scs.streamTimerTask = env.taskScheduler().scheduleDelayedTask(
-          uSecsToDelay, (TaskFunc*)streamTimerHandler, rtspClient);
-    }
-
-    env << *rtspClient << "Started playing session";
-    if (scs.duration > 0) {
-      env << " (for up to " << scs.duration << " seconds)";
-    }
-    env << "...\n";
-
-    success = True;
-  } while (0);
-  delete[] resultString;
-
-  if (!success) {
-    // An unrecoverable error occurred with this stream.
-    shutdownStream(rtspClient);
-  }
-}
-
-// Implementation of the other event handlers:
-
-void subsessionAfterPlaying(void* clientData) {
-  MediaSubsession* subsession = (MediaSubsession*)clientData;
-  RTSPClient* rtspClient = (RTSPClient*)(subsession->miscPtr);
-
-  // Begin by closing this subsession's stream:
-  Medium::close(subsession->sink);
-  subsession->sink = NULL;
-
-  // Next, check whether *all* subsessions' streams have now been closed:
-  MediaSession& session = subsession->parentSession();
-  MediaSubsessionIterator iter(session);
-  while ((subsession = iter.next()) != NULL) {
-    if (subsession->sink != NULL) return;  // this subsession is still active
-  }
-
-  // All subsessions' streams have now been closed, so shutdown the client:
-  shutdownStream(rtspClient);
-}
-
-void subsessionByeHandler(void* clientData, char const* reason) {
-  MediaSubsession* subsession = (MediaSubsession*)clientData;
-  RTSPClient* rtspClient = (RTSPClient*)subsession->miscPtr;
-  UsageEnvironment& env = rtspClient->envir();  // alias
-
-  env << *rtspClient << "Received RTCP \"BYE\"";
-  if (reason != NULL) {
-    env << " (reason:\"" << reason << "\")";
-    delete[] (char*)reason;
-  }
-  env << " on \"" << *subsession << "\" subsession\n";
-
-  // Now act as if the subsession had closed:
-  subsessionAfterPlaying(subsession);
-}
-
-void streamTimerHandler(void* clientData) {
-  ourRTSPClient* rtspClient = (ourRTSPClient*)clientData;
-  StreamClientState& scs = rtspClient->scs;  // alias
-
-  scs.streamTimerTask = NULL;
-
-  // Shut down the stream:
-  shutdownStream(rtspClient);
-}
-
-void shutdownStream(RTSPClient* rtspClient, int exitCode) {
-  UsageEnvironment& env = rtspClient->envir();                 // alias
-  StreamClientState& scs = ((ourRTSPClient*)rtspClient)->scs;  // alias
-
-  // First, check whether any subsessions have still to be closed:
-  if (scs.session != NULL) {
-    Boolean someSubsessionsWereActive = False;
-    MediaSubsessionIterator iter(*scs.session);
-    MediaSubsession* subsession;
-
-    while ((subsession = iter.next()) != NULL) {
-      if (subsession->sink != NULL) {
-        Medium::close(subsession->sink);
-        subsession->sink = NULL;
-
-        if (subsession->rtcpInstance() != NULL) {
-          subsession->rtcpInstance()->setByeHandler(
-              NULL, NULL);  // in case the server sends a RTCP "BYE" while
-                            // handling "TEARDOWN"
-        }
-
-        someSubsessionsWereActive = True;
-      }
-    }
-
-    if (someSubsessionsWereActive) {
-      // Send a RTSP "TEARDOWN" command, to tell the server to shutdown the
-      // stream. Don't bother handling the response to the "TEARDOWN".
-      rtspClient->sendTeardownCommand(*scs.session, NULL);
+  Streams streams;
+  for (int i = 1; i < argc; ++i) {
+    streams.push_back(std::make_unique<Stream>(i - 1, pool));
+    if (!streams.back()->open()) {
+      std::println(std::cerr, "cannot open decoder");
+      return 1;
     }
   }
+  for (int i = 1; i < argc; ++i) run(*env, argv[i], *streams[i - 1]);
 
-  env << *rtspClient << "Closing the stream.\n";
-  Medium::close(rtspClient);
-  // Note that this will also cause this stream's "StreamClientState" structure
-  // to get reclaimed.
+  Watcher watcher{*scheduler, streams};
+  Watcher::tick(&watcher);
+  scheduler->doEventLoop(&g_quit);  // returns once every coroutine has exited
 
-  if (--rtspClientCount == 0) {
-    // The final stream has ended, so exit the application now.
-    // (Of course, if you're embedding this code into your own application, you
-    // might want to comment this out, and replace it with
-    // "eventLoopWatchVariable = 1;", so that we leave the LIVE555 event loop,
-    // and continue running "main()".)
-    exit(exitCode);
-  }
-}
-
-// Implementation of "ourRTSPClient":
-
-ourRTSPClient* ourRTSPClient::createNew(UsageEnvironment& env,
-                                        char const* rtspURL, int verbosityLevel,
-                                        char const* applicationName,
-                                        portNumBits tunnelOverHTTPPortNum) {
-  return new ourRTSPClient(env, rtspURL, verbosityLevel, applicationName,
-                           tunnelOverHTTPPortNum);
-}
-
-ourRTSPClient::ourRTSPClient(UsageEnvironment& env, char const* rtspURL,
-                             int verbosityLevel, char const* applicationName,
-                             portNumBits tunnelOverHTTPPortNum)
-    : RTSPClient(env, rtspURL, verbosityLevel, applicationName,
-                 tunnelOverHTTPPortNum, -1) {}
-
-ourRTSPClient::~ourRTSPClient() {}
-
-// Implementation of "StreamClientState":
-
-StreamClientState::StreamClientState()
-    : iter(NULL),
-      session(NULL),
-      subsession(NULL),
-      streamTimerTask(NULL),
-      duration(0.0) {}
-
-StreamClientState::~StreamClientState() {
-  delete iter;
-  if (session != NULL) {
-    // We also need to delete "session", and unschedule "streamTimerTask" (if
-    // set)
-    UsageEnvironment& env = session->envir();  // alias
-
-    env.taskScheduler().unscheduleDelayedTask(streamTimerTask);
-    Medium::close(session);
-  }
-}
-
-// Implementation of "DummySink":
-
-// Even though we're not going to be doing anything with the incoming data, we
-// still need to receive it. Define the size of the buffer that we'll use:
-#define DUMMY_SINK_RECEIVE_BUFFER_SIZE 100000
-
-DummySink* DummySink::createNew(UsageEnvironment& env,
-                                MediaSubsession& subsession,
-                                char const* streamId) {
-  return new DummySink(env, subsession, streamId);
-}
-
-DummySink::DummySink(UsageEnvironment& env, MediaSubsession& subsession,
-                     char const* streamId)
-    : MediaSink(env), fSubsession(subsession) {
-  fStreamId = strDup(streamId);
-  fReceiveBuffer = new u_int8_t[DUMMY_SINK_RECEIVE_BUFFER_SIZE];
-}
-
-DummySink::~DummySink() {
-  delete[] fReceiveBuffer;
-  delete[] fStreamId;
-}
-
-void DummySink::afterGettingFrame(void* clientData, unsigned frameSize,
-                                  unsigned numTruncatedBytes,
-                                  struct timeval presentationTime,
-                                  unsigned durationInMicroseconds) {
-  DummySink* sink = (DummySink*)clientData;
-  sink->afterGettingFrame(frameSize, numTruncatedBytes, presentationTime,
-                          durationInMicroseconds);
-}
-
-// If you don't want to see debugging output for each received frame, then
-// comment out the following line:
-#define DEBUG_PRINT_EACH_RECEIVED_FRAME 1
-
-void DummySink::afterGettingFrame(unsigned frameSize,
-                                  unsigned numTruncatedBytes,
-                                  struct timeval presentationTime,
-                                  unsigned /*durationInMicroseconds*/) {
-  // We've just received a frame of data.  (Optionally) print out information
-  // about it:
-#ifdef DEBUG_PRINT_EACH_RECEIVED_FRAME
-  if (fStreamId != NULL) envir() << "Stream \"" << fStreamId << "\"; ";
-  envir() << fSubsession.mediumName() << "/" << fSubsession.codecName()
-          << ":\tReceived " << frameSize << " bytes";
-  if (numTruncatedBytes > 0)
-    envir() << " (with " << numTruncatedBytes << " bytes truncated)";
-  char uSecsStr[6 + 1];  // used to output the 'microseconds' part of the
-                         // presentation time
-  sprintf(uSecsStr, "%06u", (unsigned)presentationTime.tv_usec);
-  envir() << ".\tPresentation time: " << (int)presentationTime.tv_sec << "."
-          << uSecsStr;
-  if (fSubsession.rtpSource() != NULL &&
-      !fSubsession.rtpSource()->hasBeenSynchronizedUsingRTCP()) {
-    envir() << "!";  // mark the debugging output to indicate that this
-                     // presentation time is not RTCP-synchronized
-  }
-#ifdef DEBUG_PRINT_NPT
-  envir() << "\tNPT: " << fSubsession.getNormalPlayTime(presentationTime);
-#endif
-  envir() << "\n";
-#endif
-
-  // Then continue, to request the next frame of data:
-  continuePlaying();
-}
-
-Boolean DummySink::continuePlaying() {
-  if (fSource == NULL) return False;  // sanity check (should not happen)
-
-  // Request the next frame of data from our input source. "afterGettingFrame()"
-  // will get called later, when it arrives:
-  fSource->getNextFrame(fReceiveBuffer, DUMMY_SINK_RECEIVE_BUFFER_SIZE,
-                        afterGettingFrame, this, onSourceClosure, this);
-  return True;
+  signals.cancel();  // otherwise the pending wait can keep join() blocked
+  pool.join();       // drain decoders before destroying streams
+  streams.clear();
+  env->reclaim();
+  delete scheduler;
 }

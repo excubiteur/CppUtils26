@@ -11,6 +11,7 @@ class MyProjectConan(ConanFile):
         self.requires("mp-units/2.5.0")     
         self.requires("live555/1.27.0")
         self.requires("highs/1.16.1")
+        self.requires("ffmpeg/9.1")        
 
     def layout(self):
         cmake_layout(self)

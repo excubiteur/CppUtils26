@@ -54,6 +54,8 @@ find_package(mp-units REQUIRED)
 
 find_package(highs REQUIRED)
 
+find_package(ffmpeg REQUIRED)
+
 find_package(live555 REQUIRED)
 
 find_package(CUDAToolkit REQUIRED)
@@ -191,7 +193,10 @@ add_executable(TypeListTutorial
 target_link_libraries(TypeListTutorial PRIVATE MetaUtils26)
 
 add_executable(live555Async26 src/ToDo/live555Async26.cpp)
-target_link_libraries(live555Async26 PRIVATE  live555::live555)
+target_link_libraries(live555Async26 PRIVATE  live555::live555 boost::boost ffmpeg::avcodec
+    ffmpeg::avformat
+    ffmpeg::avutil
+    ffmpeg::swscale)
 
 add_executable(Experiment2 src/ToDo/Experiment2.cpp)
 target_link_libraries(Experiment2 PRIVATE  boost::boost)
@@ -214,3 +219,4 @@ add_executable(PropertyInitDemo
 )
 
 target_link_libraries(PropertyInitDemo PRIVATE MetaUtils26 StringConverter26)
+
