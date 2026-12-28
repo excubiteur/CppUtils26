@@ -26,8 +26,8 @@ export import NvUtils26;
 export namespace NvUtils26 {
 
 struct Region {
-  std::uint32_t left{};
-  std::uint32_t top{};
+  ImageUtils26::Left left{};
+  ImageUtils26::Top top{};
   ImageUtils26::Width width{};
   ImageUtils26::Height height{};
 };
@@ -133,8 +133,8 @@ class RgbaSurface {
       return failed("NvBufSurfTransformSetSessionParams", err);
 
     // NVIDIA's order is top before left
-    NvBufSurfTransformRect src{from.top, from.left, from.width.value,
-                               from.height.value};
+    NvBufSurfTransformRect src{from.top.value, from.left.value,
+                               from.width.value, from.height.value};
     NvBufSurfTransformRect dst{0, 0, to.width.value, to.height.value};
     NvBufSurfTransformParams params{};
     params.src_rect = &src;

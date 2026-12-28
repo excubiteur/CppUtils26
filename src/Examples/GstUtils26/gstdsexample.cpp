@@ -38,7 +38,9 @@ import NvUtils26.Surface;
 
 using namespace GstUtils26;
 using ImageUtils26::Height;
+using ImageUtils26::Left;
 using ImageUtils26::StrideInBytes;
+using ImageUtils26::Top;
 using ImageUtils26::Width;
 
 GST_DEBUG_CATEGORY_STATIC(gst_dsexample_debug);
@@ -354,7 +356,8 @@ class DsExample
 #endif
 
     const NvUtils26::Region from{
-        static_cast<std::uint32_t>(left), static_cast<std::uint32_t>(top),
+        Left{static_cast<std::uint32_t>(left)},
+        Top{static_cast<std::uint32_t>(top)},
         Width{static_cast<std::uint16_t>(width)},
         Height{static_cast<std::uint16_t>(height)}};
     const ImageUtils26::Size to{

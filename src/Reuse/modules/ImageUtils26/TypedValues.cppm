@@ -46,6 +46,17 @@ struct Height {
   auto operator<=>(const Height&) const = default;
 };
 
+// Offsets of a region from the top left corner, in pixels
+struct Left {
+  std::uint32_t value;
+  auto operator<=>(const Left&) const = default;
+};
+
+struct Top {
+  std::uint32_t value;
+  auto operator<=>(const Top&) const = default;
+};
+
 struct Size {
   Width width;
   Height height;
