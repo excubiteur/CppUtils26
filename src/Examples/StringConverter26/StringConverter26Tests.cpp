@@ -1,6 +1,5 @@
-#include <StringConverter26/StringConverter26.h>
-
 import std;
+import StringConverter26;
 
 using namespace StringConverter26;
 

@@ -139,11 +139,8 @@ add_partitioned_module_library(GstUtils26)
 target_include_directories(GstUtils26 PUBLIC ${INCLUDE_DIR})
 target_link_libraries(GstUtils26 PUBLIC MetaUtils26 PkgConfig::GSTREAMER)
 
-# Header-only: as a module it crashes GCC 16.2 when a consumer instantiates it.
-add_library(StringConverter26 INTERFACE)
-add_library(CppUtils26::StringConverter26 ALIAS StringConverter26)
-target_include_directories(StringConverter26 INTERFACE ${INCLUDE_DIR})
-target_link_libraries(StringConverter26 INTERFACE boost::boost)
+add_partitioned_module_library(StringConverter26)
+target_link_libraries(StringConverter26 PUBLIC MetaUtils26)
 
 add_partitioned_module_library(SafeArray26)
 target_link_libraries(SafeArray26 PUBLIC MetaUtils26)

@@ -12,12 +12,18 @@
 
 module;
 
-#include <MetaUtils26/TemplateTraits.h>
-
 export module MetaUtils26:TemplateTraits;
+
+import std;
 
 export namespace MetaUtils26 {
 
-using MetaUtils26::Specializes;
+// True if type is a specialization of the class template primary.
+// Unlike boost::mp11::mp_similar, this also works with non-type arguments.
+consteval bool Specializes(std::meta::info type, std::meta::info primary) {
+  type = std::meta::dealias(type);
+  return std::meta::has_template_arguments(type) &&
+         std::meta::template_of(type) == primary;
+}
 
 }  // namespace MetaUtils26

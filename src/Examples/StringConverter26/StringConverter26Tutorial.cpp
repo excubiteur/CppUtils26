@@ -1,8 +1,7 @@
 // StringConverter26 tutorial. Read it top to bottom, or run it and read the output.
 
-#include <StringConverter26/StringConverter26.h>
-
 import std;
+import StringConverter26;
 
 namespace sc = StringConverter26;
 

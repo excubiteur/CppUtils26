@@ -6,9 +6,8 @@
 // StringConverter26 turns each value's text into the property's C++ type.
 // Nothing is registered twice: there is no name table and no per-class parser.
 
-#include <StringConverter26/StringConverter26.h>
-
 import std;
+import StringConverter26;
 import MetaUtils26;
 
 namespace sc = StringConverter26;
