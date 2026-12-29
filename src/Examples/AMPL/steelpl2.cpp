@@ -42,9 +42,84 @@ static_assert(Maximizable<Concave>);
 static_assert(!Maximizable<Convex>);
 }  // namespace M
 
-void model(SafeArray26::SolverColumns& solver) {
+// Parameters are shared by both runs; variables belong to one solver.
+constexpr auto model = [](SafeArray26::SolverColumns& solver,
+                          const auto& data) {
+  using namespace SafeArray26;
+  using namespace SafeArray26::Abbreviated;
+
+  auto instance = data
+      .template declare<M::Make>(solver)
+      .template declare<M::Inv>(solver)
+      .template declare<M::Sell>(solver)
+      .template declare<M::Use>(solver)
+      .template param<M::Time>();
+
+  const auto& PROD = instance.template get<M::PROD>();
+  const auto& WEEKS = instance.template get<M::WEEKS>();
+  const auto& STOCKS = instance.template get<M::STOCKS>();
+  const auto& rate = instance.template get<M::rate>();
+  const auto& inv0 = instance.template get<M::inv0>();
+  const auto& prodcost = instance.template get<M::prodcost>();
+  const auto& invcost = instance.template get<M::invcost>();
+  const auto& avail_min = instance.template get<M::avail_min>();
+  const auto& avail_max = instance.template get<M::avail_max>();
+  const auto& time_penalty = instance.template get<M::time_penalty>();
+  const auto& revenue = instance.template get<M::revenue>();
+  const auto& commit = instance.template get<M::commit>();
+  const auto& market = instance.template get<M::market>();
+  const auto& Make = instance.template get<M::Make>();
+  const auto& Inv = instance.template get<M::Inv>();
+  const auto& Sell = instance.template get<M::Sell>();
+  const auto& Use = instance.template get<M::Use>();
+  auto& Time = instance.template get<M::Time>();
+
+  // The stock level at the start and at the end of week t.
+  const auto before = [&](M::WEEKS::IndexType t) {
+    return STOCKS.at(t.position());
+  };
+  const auto after = [&](M::WEEKS::IndexType t) {
+    return STOCKS.at(t.position() + 1);
+  };
+
+  for (auto p : PROD)
+    for (auto t : WEEKS) Sell[p, t].bounds(commit[p, t], market[p, t]);
+
+  const auto trading = PROD | Sum([&](auto p) {
+    return WEEKS | Sum([&](auto t) {
+             return revenue[p, t] * Sell[p, t] - prodcost[p] * Make[p, t] -
+                    invcost[p] * Inv[p, after(t)];
+           });
+  });
+  // As in the book, Inv[p,0] is fixed and carries no charge.
+  const auto hours = WEEKS | Sum([&](auto t) {
+    return convexPiecewise(solver, Use[t], {avail_min[t], avail_max[t]},
+                           {0, time_penalty[t], 100000});
+  });
+  maximize(solver, trading - hours);
+
+  for (auto t : WEEKS)
+    Time[t] = subjectTo(
+        solver,
+        (PROD | Sum([&](auto p) { return (1 / rate[p]) * Make[p, t]; })) ==
+            Use[t]);
+  for (auto p : PROD)
+    subjectTo(solver, Inv[p, STOCKS.at(0)] == inv0[p]);
+  for (auto p : PROD)
+    for (auto t : WEEKS)
+      subjectTo(solver, Make[p, t] + Inv[p, before(t)] ==
+                            Sell[p, t] + Inv[p, after(t)]);
+
+  solveOptimally(solver);
+  expectObjective(solver, -1576814.857142857);
+  for (auto t : WEEKS)
+    std::println("  week {}: {:.2f} hours", t.position() + 1, Use[t].solution());
+};
+
+auto makeData() {
   using namespace M;
 
+  const std::initializer_list<std::string> weeks = {"1", "2", "3", "4"};
   auto data =
       Data<>{}
           .init<PROD, rate, inv0, prodcost, invcost>(
@@ -55,79 +130,16 @@ void model(SafeArray26::SolverColumns& solver) {
           .set<STOCKS>({"0", "1", "2", "3", "4"})
           .param<revenue>()
           .param<commit>()
-          .param<market>()
-          .declare<Make>(solver)
-          .declare<Inv>(solver)
-          .declare<Sell>(solver)
-          .declare<Use>(solver)
-          .param<Time>();
+          .param<market>();
 
-  data.table<revenue>({"1", "2", "3", "4"}, {{"bands", {25, 26, 27, 27}},
-                                             {"coils", {30, 35, 37, 39}}});
-  data.table<commit>({"1", "2", "3", "4"},
-                     {{"bands", {3500, 5900, 3900, 6400}},
-                      {"coils", {2500, 2400, 3400, 4100}}});
-  data.table<market>({"1", "2", "3", "4"},
-                     {{"bands", {6000, 6000, 4000, 6500}},
-                      {"coils", {4000, 2500, 3500, 4200}}});
+  data.table<revenue>(weeks, {{"bands", {25, 26, 27, 27}},
+                              {"coils", {30, 35, 37, 39}}});
+  data.table<commit>(weeks, {{"bands", {3500, 5900, 3900, 6400}},
+                             {"coils", {2500, 2400, 3400, 4100}}});
+  data.table<market>(weeks, {{"bands", {6000, 6000, 4000, 6500}},
+                             {"coils", {4000, 2500, 3500, 4200}}});
 
-  const auto& P = data.get<PROD>();
-  const auto& T = data.get<WEEKS>();
-  const auto& stocks = data.get<STOCKS>();
-  const auto& r = data.get<rate>();
-  const auto& start = data.get<inv0>();
-  const auto& pc = data.get<prodcost>();
-  const auto& ic = data.get<invcost>();
-  const auto& lo = data.get<avail_min>();
-  const auto& hi = data.get<avail_max>();
-  const auto& pen = data.get<time_penalty>();
-  const auto& rev = data.get<revenue>();
-  const auto& least = data.get<commit>();
-  const auto& most = data.get<market>();
-  const auto& make = data.get<Make>();
-  const auto& inv = data.get<Inv>();
-  const auto& sell = data.get<Sell>();
-  const auto& use = data.get<Use>();
-
-  // The stock level at the start and at the end of week t.
-  const auto before = [&](WEEKS::IndexType t) {
-    return stocks.at(t.position());
-  };
-  const auto after = [&](WEEKS::IndexType t) {
-    return stocks.at(t.position() + 1);
-  };
-
-  for (auto p : P)
-    for (auto t : T) sell[p, t].bounds(least[p, t], most[p, t]);
-
-  const auto trading = P | Sum([&](auto p) {
-    return T | Sum([&](auto t) {
-             return rev[p, t] * sell[p, t] - pc[p] * make[p, t] -
-                    ic[p] * inv[p, after(t)];
-           });
-  });
-  // As in the book, Inv[p,0] is fixed and carries no charge.
-  const auto hours = T | Sum([&](auto t) {
-    return convexPiecewise(solver, use[t], {lo[t], hi[t]},
-                           {0, pen[t], 100000});
-  });
-  maximize(solver, trading - hours);
-
-  for (auto t : T)
-    data.get<Time>()[t] = subjectTo(
-        solver,
-        (P | Sum([&](auto p) { return (1 / r[p]) * make[p, t]; })) == use[t]);
-  for (auto p : P)
-    subjectTo(solver, inv[p, stocks.at(0)] == start[p]);
-  for (auto p : P)
-    for (auto t : T)
-      subjectTo(solver, make[p, t] + inv[p, before(t)] ==
-                            sell[p, t] + inv[p, after(t)]);
-
-  solveOptimally(solver);
-  expectObjective(solver, -1576814.857142857);
-  for (auto t : T)
-    std::println("  week {}: {:.2f} hours", t.position() + 1, use[t].solution());
+  return data;
 }
 
-int main() { return runOnBothSolvers("steelpl2", model); }
+int main() { return runOnBothSolvers("steelpl2", model, makeData); }

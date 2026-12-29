@@ -30,9 +30,51 @@ static_assert(!Indexable<supply, DEST::IndexType>);
 static_assert(!Indexable<cost, ORIG::IndexType>);
 }  // namespace M
 
-void model(SafeArray26::SolverColumns& solver) {
-  using namespace M;
+// Parameters are shared by both runs; variables belong to one solver.
+constexpr auto model = [](SafeArray26::SolverColumns& solver,
+                          const auto& data) {
+  using namespace SafeArray26;
+  using namespace SafeArray26::Abbreviated;
 
+  auto instance = data
+      .template declare<M::Trans>(solver)
+      .template param<M::Supply>()
+      .template param<M::Demand>();
+
+  const auto& ORIG = instance.template get<M::ORIG>();
+  const auto& DEST = instance.template get<M::DEST>();
+  const auto& LINKS = instance.template get<M::LINKS>();
+  const auto& supply = instance.template get<M::supply>();
+  const auto& demand = instance.template get<M::demand>();
+  const auto& orig = instance.template get<M::orig>();
+  const auto& dest = instance.template get<M::dest>();
+  const auto& cost = instance.template get<M::cost>();
+  const auto& Trans = instance.template get<M::Trans>();
+  auto& Supply = instance.template get<M::Supply>();
+  auto& Demand = instance.template get<M::Demand>();
+
+  // check: sum {i in ORIG} supply[i] = sum {j in DEST} demand[j];
+  expect(Sum(supply) == Sum(demand), "check: supply and demand differ");
+
+  minimize(solver, LINKS | Sum([&](auto l) { return cost[l] * Trans[l]; }));
+
+  for (auto i : ORIG)
+    Supply[i] = subjectTo(
+        solver,
+        (LINKS | std::views::filter([&](auto l) { return orig[l] == i; }) |
+                 Sum([&](auto l) { return Trans[l]; })) == supply[i]);
+  for (auto j : DEST)
+    Demand[j] = subjectTo(
+        solver,
+        (LINKS | std::views::filter([&](auto l) { return dest[l] == j; }) |
+                 Sum([&](auto l) { return Trans[l]; })) == demand[j]);
+
+  solveOptimally(solver);
+  expectObjective(solver, 201700);
+};
+
+auto makeData() {
+  using namespace M;
   auto data =
       Data<>{}
           .init<ORIG, supply>({{"GARY", 1400}, {"CLEV", 2600}, {"PITT", 2900}})
@@ -44,37 +86,9 @@ void model(SafeArray26::SolverColumns& solver) {
                {"GARY", "LAF", 8},  {"CLEV", "FRA", 27}, {"CLEV", "DET", 9},
                {"CLEV", "LAN", 12}, {"CLEV", "WIN", 9},  {"CLEV", "STL", 26},
                {"CLEV", "LAF", 17}, {"PITT", "FRA", 24}, {"PITT", "WIN", 13},
-               {"PITT", "STL", 28}, {"PITT", "FRE", 99}})
-          .declare<Trans>(solver)
-          .param<Supply>()
-          .param<Demand>();
+               {"PITT", "STL", 28}, {"PITT", "FRE", 99}});
 
-  const auto& O = data.get<ORIG>();
-  const auto& D = data.get<DEST>();
-  const auto& L = data.get<LINKS>();
-  const auto& s = data.get<supply>();
-  const auto& d = data.get<demand>();
-  const auto& from = data.get<orig>();
-  const auto& to = data.get<dest>();
-  const auto& c = data.get<cost>();
-  const auto& x = data.get<Trans>();
-
-  // check: sum {i in ORIG} supply[i] = sum {j in DEST} demand[j];
-  expect(Sum(s) == Sum(d), "check: supply and demand differ");
-
-  minimize(solver, L | Sum([&](auto l) { return c[l] * x[l]; }));
-
-  for (auto i : O)
-    data.get<Supply>()[i] = subjectTo(
-        solver, (L | std::views::filter([&](auto l) { return from[l] == i; }) |
-                 Sum([&](auto l) { return x[l]; })) == s[i]);
-  for (auto j : D)
-    data.get<Demand>()[j] = subjectTo(
-        solver, (L | std::views::filter([&](auto l) { return to[l] == j; }) |
-                 Sum([&](auto l) { return x[l]; })) == d[j]);
-
-  solveOptimally(solver);
-  expectObjective(solver, 201700);
+  return data;
 }
 
-int main() { return runOnBothSolvers("transp3", model); }
+int main() { return runOnBothSolvers("transp3", model, makeData); }

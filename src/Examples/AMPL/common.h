@@ -22,25 +22,11 @@ inline void expectObjective(const SafeArray26::SolverColumns& solver,
          "objective differs from the reference value");
 }
 
-// One model definition, run unchanged on both backends.
-template <class Model>
-int runOnBothSolvers(std::string_view name, Model model) {
+// One model definition and one data set, run unchanged on both backends.
+template <class Model, class MakeData>
+int runOnBothSolvers(std::string_view name, Model model, MakeData makeData) {
   try {
-    std::println("{} / HiGHS", name);
-    SafeArray26::HighsColumns highs;
-    model(highs);
-    std::println("{} / SCIP", name);
-    SafeArray26::ScipColumns scip;
-    model(scip);
-  } catch (const std::exception& e) {
-    std::println(std::cerr, "{}: {}", name, e.what());
-    return 1;
-  }
-  return 0;
-}
-
-int runOnBothSolversWithData(std::string_view name, auto model, auto& data) {
-  try {
+    const auto data = makeData();  // inside try: bad tables throw
     std::println("{} / HiGHS", name);
     SafeArray26::HighsColumns highs;
     model(highs, data);

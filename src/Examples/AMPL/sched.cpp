@@ -27,9 +27,53 @@ using Shift_Needs = Param<"Shift_Needs", Row, SHIFTS>;
 static_assert(!Indexable<Work, SHIFTS::IndexType>);
 }  // namespace M
 
-void model(SafeArray26::SolverColumns& solver) {
-  using namespace M;
+// Parameters are shared by both runs; variables belong to one solver.
+constexpr auto model = [](SafeArray26::SolverColumns& solver,
+                          const auto& data) {
+  using namespace SafeArray26;
+  using namespace SafeArray26::Abbreviated;
 
+  auto instance = data
+      .template declare<M::Work>(solver)
+      .template param<M::Shift_Needs>();
+
+  const auto& SHIFTS = instance.template get<M::SHIFTS>();
+  const auto& SCHEDS = instance.template get<M::SCHEDS>();
+  const auto& required = instance.template get<M::required>();
+  const auto& rate = instance.template get<M::rate>();
+  const auto& SHIFT_LIST = instance.template get<M::SHIFT_LIST>();
+  const auto& Work = instance.template get<M::Work>();
+  auto& Shift_Needs = instance.template get<M::Shift_Needs>();
+
+  minimize(solver, SCHEDS | Sum([&](auto j) { return rate[j] * Work[j]; }));
+
+  for (auto i : SHIFTS)
+    Shift_Needs[i] = subjectTo(
+        solver, (SCHEDS | std::views::filter([&](auto j) {
+                   return std::ranges::contains(SHIFT_LIST[j], i);
+                 }) |
+                 Sum([&](auto j) { return Work[j]; })) >= required[i]);
+
+  solveOptimally(solver);
+  std::println("  LP relaxation:");
+  expectObjective(solver, 265.6);
+
+  for (auto j : SCHEDS) Work[j].integer();
+  solveOptimally(solver);
+  std::println("  whole workers:");
+  expectObjective(solver, 266);
+
+  for (auto i : SHIFTS) {
+    double staffed = 0;
+    for (auto j : SCHEDS)
+      if (std::ranges::contains(SHIFT_LIST[j], i))
+        staffed += Work[j].solution();
+    expect(staffed >= required[i] - 1e-6, "a shift is understaffed");
+  }
+};
+
+auto makeData() {
+  using namespace M;
   auto data = Data<>{}
                   .init<SHIFTS, required>(
                       {{"Mon1", 100}, {"Tue1", 100}, {"Wed1", 100},
@@ -40,45 +84,13 @@ void model(SafeArray26::SolverColumns& solver) {
                        {"Thu3", 52},  {"Fri3", 52}})
                   .set<SCHEDS>(std::size(shiftLists))
                   .param<SHIFT_LIST>()
-                  .param<rate>(1.0)  // param rate default 1;
-                  .declare<Work>(solver)
-                  .param<Shift_Needs>();
+                  .param<rate>(1.0);  // param rate default 1;
 
-  const auto& S = data.get<SHIFTS>();
-  const auto& J = data.get<SCHEDS>();
-  const auto& need = data.get<required>();
-  const auto& r = data.get<rate>();
-  auto& list = data.get<SHIFT_LIST>();
-  const auto& x = data.get<Work>();
-
-  for (auto j : J)
+  for (auto j : data.get<SCHEDS>())
     for (const char* shift : shiftLists[j.position()])
-      list[j].push_back(data.index<SHIFTS>(shift));
+      data.get<SHIFT_LIST>()[j].push_back(data.index<SHIFTS>(shift));
 
-  minimize(solver, J | Sum([&](auto j) { return r[j] * x[j]; }));
-
-  for (auto i : S)
-    data.get<Shift_Needs>()[i] = subjectTo(
-        solver, (J | std::views::filter([&](auto j) {
-                   return std::ranges::contains(list[j], i);
-                 }) |
-                 Sum([&](auto j) { return x[j]; })) >= need[i]);
-
-  solveOptimally(solver);
-  std::println("  LP relaxation:");
-  expectObjective(solver, 265.6);
-
-  for (auto j : J) x[j].integer();
-  solveOptimally(solver);
-  std::println("  whole workers:");
-  expectObjective(solver, 266);
-
-  for (auto i : S) {
-    double staffed = 0;
-    for (auto j : J)
-      if (std::ranges::contains(list[j], i)) staffed += x[j].solution();
-    expect(staffed >= need[i] - 1e-6, "a shift is understaffed");
-  }
+  return data;
 }
 
-int main() { return runOnBothSolvers("sched", model); }
+int main() { return runOnBothSolvers("sched", model, makeData); }
