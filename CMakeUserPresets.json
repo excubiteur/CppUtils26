@@ -4,6 +4,7 @@
         "conan": {}
     },
     "include": [
-        "../conan/CppUtils26/build/Debug/generators/CMakePresets.json"
+        "../conan/CppUtils26/build/Debug/generators/CMakePresets.json",
+        "../conan/WorkInProgress26/build/Debug/generators/CMakePresets.json"
     ]
 }
